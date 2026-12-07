@@ -15,7 +15,7 @@ import {
     parseFontsourceCss,
     type FontFile,
 } from '@/lib/share-cards/fonts';
-import { SHARE_CARD_SIZE } from '@/lib/share-cards';
+import { firstSentence, SHARE_CARD_SIZE } from '@/lib/share-cards';
 import { getSiteUrl } from '@/lib/site';
 
 // Draws a share card (decision #72): the photo or initials, a name and one
@@ -452,8 +452,11 @@ export async function siteCard({
     subtitle: string;
 }) {
     const address = 'communalists.com';
+    // Only the subtitle's first sentence fits under a three-line headline;
+    // the whole paragraph pushed the name and address into the headline.
+    const lead = firstSentence(subtitle.normalize('NFC'));
     const fonts = await fontsFor(
-        `${headline}${subtitle}Communalists${address}`.normalize('NFC')
+        `${headline}${lead}Communalists${address}`.normalize('NFC')
     );
     const photo = await loadSitePhoto();
     return new ImageResponse(
@@ -474,6 +477,7 @@ export async function siteCard({
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
+                    gap: 32,
                     flexGrow: 1,
                     flexBasis: 0,
                 }}
@@ -501,7 +505,7 @@ export async function siteCard({
                             color: '#a1a1a1',
                         }}
                     >
-                        {subtitle.normalize('NFC')}
+                        {lead}
                     </div>
                 </div>
                 <div style={{ fontSize: 26, color: '#a1a1a1' }}>{address}</div>

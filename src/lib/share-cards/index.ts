@@ -31,6 +31,12 @@ export function stripMarkup(message: string): string {
     return message.replace(/<\/?[a-zA-Z][\w-]*>/g, '');
 }
 
+/** Up to and including the first sentence end (. ! ? or the CJK 。！？). */
+export function firstSentence(text: string) {
+    const match = /^[\s\S]*?(?:[.!?](?=\s|$)|[。！？])/.exec(text.trim());
+    return match ? match[0] : text.trim();
+}
+
 /** Where a card is served. `id` is a username or an organization's handle. */
 export function shareCardPath(
     kind: ShareCardKind,
