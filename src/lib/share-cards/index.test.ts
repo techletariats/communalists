@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { shareCardPath, shareCardVersion, stripMarkup } from './index';
+import {
+    firstSentence,
+    shareCardPath,
+    shareCardVersion,
+    stripMarkup,
+} from './index';
 
 describe('shareCardVersion', () => {
     it('is stable for the same parts', () => {
@@ -53,5 +58,29 @@ describe('stripMarkup', () => {
                 /[<>]/
             );
         }
+    });
+});
+
+describe('firstSentence', () => {
+    it('keeps only the first sentence', () => {
+        expect(firstSentence('Find your people. Share resources.')).toBe(
+            'Find your people.'
+        );
+    });
+
+    it('ends at Chinese punctuation without a space after it', () => {
+        expect(
+            firstSentence('找到你的社区，发现有意义的事业。连接人们。')
+        ).toBe('找到你的社区，发现有意义的事业。');
+    });
+
+    it('does not cut inside a word like communalists.com', () => {
+        expect(firstSentence('Visit communalists.com today. Then join.')).toBe(
+            'Visit communalists.com today.'
+        );
+    });
+
+    it('returns the whole text when there is no sentence end', () => {
+        expect(firstSentence('  No full stop here ')).toBe('No full stop here');
     });
 });
