@@ -1,6 +1,10 @@
 import type { NextConfig } from 'next';
 import createNextIntlPlugin from 'next-intl/plugin';
 
+// Not imported from src/: this file is loaded before the app's paths work.
+const SESSION_COOKIE = '__session';
+const LOCALES = 'en|es|vi|zh';
+
 const nextConfig: NextConfig = {
     // Share cards (decision #72) read their fonts from these packages at
     // run time, so the files must ship with the card routes: only weight
@@ -102,11 +106,48 @@ const nextConfig: NextConfig = {
     // link-preview crawlers in robots.txt, so the header (not a Disallow)
     // keeps them out of the index (decision #83).
     async headers() {
+        // CDN caching for crawler-heavy public pages (decision #84). Only
+        // for requests without a session cookie, so a signed-in visitor's
+        // page (header, join panel…) is never stored, and `Vary: Cookie`
+        // keeps a stored copy from being handed to a signed-in browser.
+        // Each page's own `use cache` data stays the source; this only stops
+        // repeat crawls reaching the server at all. Bad handles are 404s
+        // under the same short lifetime as the org page.
+        const signedOut = [{ type: 'cookie' as const, key: SESSION_COOKIE }];
+        const shared = (source: string, maxAge: number, swr: number) => ({
+            source,
+            missing: signedOut,
+            headers: [
+                {
+                    key: 'Cache-Control',
+                    value: `public, max-age=0, s-maxage=${maxAge}, stale-while-revalidate=${swr}`,
+                },
+                { key: 'Vary', value: 'Cookie' },
+            ],
+        });
         return [
             {
                 source: '/api/:path*',
                 headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
             },
+            // The sitemap: a day, and stale for a week while it rebuilds.
+            {
+                source: '/sitemap.xml',
+                headers: [
+                    {
+                        key: 'Cache-Control',
+                        value: 'public, max-age=0, s-maxage=86400, stale-while-revalidate=604800',
+                    },
+                ],
+            },
+            // An organization's page (and a bad handle's 404): 5 minutes.
+            shared(`/:locale(${LOCALES})/organization/:handle`, 300, 86400),
+            shared(
+                `/:locale(${LOCALES})/find/organizations/:path*`,
+                600,
+                86400
+            ),
+            shared(`/:locale(${LOCALES})/dictionary/:path*`, 3600, 86400),
         ];
     },
     cacheComponents: true,

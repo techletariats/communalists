@@ -54,6 +54,21 @@ The rebuild keeps the prototype's caching ideas ([PR #60](https://github.com/tec
 
 **One-off reads still count.** The CSV backup on 2026-11-20 read every document in every collection, so it showed up as a few thousand reads in the console's usage chart. The Firestore Data tab in the console also counts as reads while you browse it.
 
+## The directory snapshot (2026-12-08, [decision #84](../decisions/084-directory-snapshot-and-cdn-caching-for-public-pages.md))
+
+**What happened:** reads jumped to about 2 million a day (11 million in 12 days) once crawlers found the city pages. Query insights showed `COLLECTION /organizations` scanning about 650 documents per run. A `'use cache'` entry is per server instance on Vercel, so every cold instance, and every city, ran its own scan.
+
+**The fix:** `meta/directory-0` … `meta/directory-3` hold one small entry per listed, active organization (`toDirectoryOrganization` in `src/lib/organizations/directory.ts`: name, handle, city, coordinates, reach, focus areas, languages, description, member count, links, logo, `unclaimed`, `updatedAt`; nothing private). `getDirectory()` reads the four documents (4 reads) and the directory, nearby, dashboard, admin and sitemap reads filter, sort and geo-filter that list in memory. A page that used to cost 135 to 650 reads costs 4 on a cache miss and 0 on a hit.
+
+- **Writes.** `src/lib/organizations/directory-store.ts`: `syncDirectoryEntry(orgId)` runs after every server-side write that changes how a group is listed (`syncAfter` wraps the transactions in `index.ts`, `claim-store.ts` and `lifecycle-store.ts`). It reads the organization and writes just its entry, in one transaction. If you add a new write to `organizations` that touches a listed field (including `memberCount`), call it. Not needed for fields the entry doesn't hold (`endorsementCount`, `missingDetails`, `contactEmail`).
+- **Rebuild.** `pnpm directory:rebuild` (`scripts/rebuild-directory.ts`, needs the app's Firebase credentials) rebuilds all four from `organizations`. The first read does the same by itself when a shard is missing or has no `builtAt`, so a deploy needs no manual step; run the script after any script or console edit that wrote around the app. `scripts/seed.mjs` deletes the snapshot so the next read rebuilds it.
+- **Size.** An entry is about 0.4 to 3 KB (a description can be 2,000 characters). Four documents hold about 650 groups at roughly 100 to 400 KB each; the rebuild prints each document's size in bytes. Before one nears 1 MiB (1 MB limit), raise `DIRECTORY_SHARDS` in `directory.ts` and rebuild.
+- **Reads that still scan:** only super-user work (CSV export, the missing-details backfill, name search with a limit of 10 per query) and `getRecentlyDeleted`.
+
+**Rule:** a public page must never read the `organizations` collection by query to build a list. Read `getDirectory()`.
+
+**CDN caching.** `next.config.ts` sends `Cache-Control: public, s-maxage=…, stale-while-revalidate=…` with `Vary: Cookie` for signed-out requests (no `__session` cookie) on organization pages (5 min), `/find/organizations/**` (10 min) and the dictionary (1 hour), on `/sitemap.xml` (1 day), and from the share-card routes (1 day, stale for a week; their 404s 5 min). Signed-in requests get no shared-cache header. A missed organization handle is cached for minutes only and double-checked fresh only for signed-in visitors.
+
 ## Query limits that shaped the code
 
 - **No substring search.** Name and email search runs on the client over cached results.

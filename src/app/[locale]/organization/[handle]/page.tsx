@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -12,7 +13,7 @@ import {
 } from '@/components/pages/organization-page';
 import { ClientMessages } from '@/i18n/client-messages';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin';
-import { getSessionUser } from '@/lib/auth/session';
+import { getSessionUser, SESSION_COOKIE } from '@/lib/auth/session';
 import { canBeEndorsed, endorseState } from '@/lib/endorsements';
 import { getEndorsedOrgIds } from '@/lib/endorsements/store';
 import {
@@ -67,10 +68,17 @@ async function findOrganization(raw: string) {
     await connection();
     const handle = decodeURIComponent(raw).toLowerCase();
     if (handleProblem(handle)) return { handle, org: null };
-    const org =
-        (await getOrganizationByHandle(handle)) ??
-        (await getOrganizationByHandleFresh(handle));
-    return { handle, org };
+    const cached = await getOrganizationByHandle(handle);
+    if (cached) return { handle, org: cached };
+    // A miss is only remembered for minutes, and the people who could have
+    // just created the address (signed in) get a fresh check. A signed-out
+    // visitor or crawler on a bad handle costs the cached lookup alone, not
+    // a second read (decision #84).
+    const signedIn = (await cookies()).has(SESSION_COOKIE);
+    return {
+        handle,
+        org: signedIn ? await getOrganizationByHandleFresh(handle) : null,
+    };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

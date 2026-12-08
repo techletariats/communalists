@@ -4,7 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { routing } from '@/i18n/routing';
 import { PALETTES, type PaletteKey, type TemplateKey } from '@/lib/graphics';
 
-import { fallbackCard, graphicsCard } from '../../card';
+import { fallbackCard, graphicsCard, notFoundCard } from '../../card';
 
 // GET /api/share-cards/graphics/{locale} → the link-preview image for
 // /graphics: "Make some propaganda" and three sample flyers, in the page's
@@ -25,8 +25,7 @@ export async function GET(
     { params }: RouteContext<'/api/share-cards/graphics/[locale]'>
 ) {
     const { locale } = await params;
-    if (!hasLocale(routing.locales, locale))
-        return new Response(null, { status: 404 });
+    if (!hasLocale(routing.locales, locale)) return notFoundCard();
     try {
         const t = await getTranslations({ locale, namespace: 'Graphics' });
         return await graphicsCard({

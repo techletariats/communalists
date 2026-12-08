@@ -4,7 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { routing } from '@/i18n/routing';
 import { stripMarkup } from '@/lib/share-cards';
 
-import { fallbackCard, siteCard } from '../../card';
+import { fallbackCard, siteCard, notFoundCard } from '../../card';
 
 // GET /api/share-cards/site/{locale} → the site's link-preview image
 // (decision #81): the homepage headline and subtitle in that language, next
@@ -15,8 +15,7 @@ export async function GET(
     { params }: RouteContext<'/api/share-cards/site/[locale]'>
 ) {
     const { locale } = await params;
-    if (!hasLocale(routing.locales, locale))
-        return new Response(null, { status: 404 });
+    if (!hasLocale(routing.locales, locale)) return notFoundCard();
     try {
         const t = await getTranslations({ locale, namespace: 'Home.banner' });
         return await siteCard({

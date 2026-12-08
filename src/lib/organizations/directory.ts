@@ -7,8 +7,9 @@
 import { distanceBetween } from 'geofire-common';
 
 import { findPath } from '../paths';
+import { photoOf } from '../photos';
 import { isSupportedCountry, type CountryCode } from '../places/types';
-import type { SocialLink } from '../socials';
+import { socialLinksOf, type SocialLink } from '../socials';
 
 import {
     OFFERED_FOCUS_AREAS,
@@ -28,7 +29,14 @@ export interface DirectoryOrganization {
     handle: string;
     focusAreas: FocusArea[];
     description: string;
-    location: { label: string; country: CountryCode; lat: number; lng: number };
+    location: {
+        label: string;
+        country: CountryCode;
+        lat: number;
+        lng: number;
+        /** The GeoNames id of its city (the sitemap links the city's search). Missing in old tests and stories. */
+        placeId?: string;
+    };
     reach: ReachScope;
     /** How far a local group reaches. Missing on entries cached before 2026-11-26. */
     radiusMiles?: number;
@@ -42,6 +50,8 @@ export interface DirectoryOrganization {
     unclaimed?: boolean;
     /** The logo's small link. */
     photo?: string;
+    /** When it last changed, epoch ms. */
+    updatedAt?: number;
 }
 
 export interface DirectoryFilters {
@@ -288,3 +298,133 @@ export function nearbyOrganizations(
         }
     ).local.slice(0, NEARBY_LIMIT);
 }
+
+// --- The directory snapshot (decision #84): every listed, active organization
+// as one small entry, kept in a few `meta/directory-N` documents so a list,
+// the nearby groups and the sitemap cost a handful of reads instead of a scan
+// of the whole collection. Pure helpers here; reads and writes in
+// ./directory-store.ts.
+
+/** How many `meta/directory-N` documents the snapshot is split into (1 MiB limit each). */
+export const DIRECTORY_SHARDS = 4;
+
+/** Which snapshot document holds this organization. Stable: it is only a hash of the id. */
+export function directoryShardOf(orgId: string): number {
+    let sum = 0;
+    for (const char of orgId) sum = (sum * 31 + char.charCodeAt(0)) >>> 0;
+    return sum % DIRECTORY_SHARDS;
+}
+
+/**
+ * An organization document as its directory entry, or null when it isn't
+ * listed (archived, or not visibility "listed"). Plain data only, so it can
+ * be stored and cached.
+ */
+export function toDirectoryOrganization(
+    id: string,
+    data: Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+): DirectoryOrganization | null {
+    if (data.status !== 'active' || data.visibility !== 'listed') return null;
+    if (!data.handle || !data.location) return null;
+    const updatedAt =
+        typeof data.updatedAt?.toMillis === 'function'
+            ? (data.updatedAt.toMillis() as number)
+            : undefined;
+    const photo = photoOf(data.photo);
+    return {
+        id,
+        name: data.name,
+        handle: data.handle,
+        focusAreas: data.focusAreas ?? [],
+        description: data.description ?? '',
+        location: {
+            label: data.location.label,
+            country: data.location.country,
+            lat: data.location.lat,
+            lng: data.location.lng,
+            ...(data.location.placeId
+                ? { placeId: String(data.location.placeId) }
+                : {}),
+        },
+        reach: data.reach?.scope ?? 'local',
+        ...(data.reach?.scope === 'local' && data.reach.radiusMiles
+            ? { radiusMiles: data.reach.radiusMiles }
+            : {}),
+        ...(data.foundedYear ? { foundedYear: data.foundedYear } : {}),
+        languages: data.languages ?? [],
+        memberCount: data.memberCount ?? 0,
+        ...(data.website ? { website: data.website } : {}),
+        socials: socialLinksOf(data.socials),
+        unclaimed: data.claimStatus === 'unclaimed',
+        ...(photo ? { photo: photo.small } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+    };
+}
+
+/** Entries grouped into the snapshot's documents (every shard present, maybe empty). */
+export function splitIntoShards(
+    entries: DirectoryOrganization[]
+): Record<string, DirectoryOrganization>[] {
+    const shards: Record<string, DirectoryOrganization>[] = Array.from(
+        { length: DIRECTORY_SHARDS },
+        () => ({})
+    );
+    for (const entry of entries)
+        shards[directoryShardOf(entry.id)][entry.id] = entry;
+    return shards;
+}
+
+/** The snapshot's documents back into one list, in a steady order. */
+export function joinShards(
+    shards: Record<string, DirectoryOrganization>[]
+): DirectoryOrganization[] {
+    return shards
+        .flatMap((shard) => Object.values(shard))
+        .sort((a, b) => a.handle.localeCompare(b.handle));
+}
+
+/** Local groups within MAX_RADIUS_MILES of a point (what /find, the dashboard and nearby read). */
+export function localWithin(
+    all: DirectoryOrganization[],
+    origin: { lat: number; lng: number },
+    miles: number = MAX_RADIUS_MILES
+): DirectoryOrganization[] {
+    return all.filter(
+        (org) =>
+            org.reach === 'local' &&
+            distanceMiles(origin, org.location) <= miles
+    );
+}
+
+/** Nationwide groups based in a country. */
+export const nationalIn = (
+    all: DirectoryOrganization[],
+    country: CountryCode
+) =>
+    all.filter(
+        (org) => org.reach === 'national' && org.location.country === country
+    );
+
+/** International groups. */
+export const international = (all: DirectoryOrganization[]) =>
+    all.filter((org) => org.reach === 'international');
+
+/** What the sitemap needs of a listed group. */
+export interface SitemapOrganization {
+    handle: string;
+    country: string;
+    placeId: string;
+    reach: ReachScope;
+    updatedAt?: number;
+}
+
+export const sitemapEntries = (
+    all: DirectoryOrganization[]
+): SitemapOrganization[] =>
+    all.map((org) => ({
+        handle: org.handle,
+        country: org.location.country ?? '',
+        placeId: org.location.placeId ?? '',
+        reach: org.reach,
+        ...(org.updatedAt ? { updatedAt: org.updatedAt } : {}),
+    }));
