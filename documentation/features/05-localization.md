@@ -36,7 +36,7 @@ The UI language **pre-fills the `language` field** on the request and donate for
 
 Built in the foundation scaffold (decision #8):
 
-- **Locale in the URL**: `/en`, `/es`, `/vi`, `/zh`, using `next-intl` 4.15. `/` redirects using the `NEXT_LOCALE` cookie, then `Accept-Language`, then `en`. The switcher keeps you on the same page and sets the cookie, so the choice survives a reload.
+- **Locale in the URL**: `/en`, `/es`, `/vi`, `/zh`, using `next-intl` 4.15. `/` always redirects to `/en` (decision #83). The switcher keeps you on the same page and sets the cookie, so the choice survives a reload.
 - **`<html lang>` follows the locale**, and every locale is prerendered.
 - **Messages** live in `messages/{locale}.json`, namespaced by component (`Header`, `Footer`, `Home`…). Keys are typed against `en.json`, so a typo in `t('…')` fails `tsc`.
 - **No silent blanks.** `messages/messages.test.ts` fails CI if a locale is missing a key or has an empty string.

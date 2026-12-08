@@ -3,6 +3,9 @@ import { defineRouting } from 'next-intl/routing';
 export const routing = defineRouting({
     locales: ['en', 'es', 'vi', 'zh'],
     defaultLocale: 'en',
+    // `/` always goes to `/en` (decision #83), whatever the browser's language
+    // or an earlier choice: one address for search engines and x-default.
+    localeDetection: false,
 });
 
 export type Locale = (typeof routing.locales)[number];

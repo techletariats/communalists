@@ -73,7 +73,7 @@ scripts/build-places.mjs  Regenerates src/lib/places/data from GeoNames
 
 ## Request flow
 
-1. **`src/proxy.ts`** runs on every page request (not `/api`, `/_next`, `/_vercel` or files with an extension). A path without a locale (`/`) is redirected to `/{locale}` using the `NEXT_LOCALE` cookie, then `Accept-Language`, then `en`. The exception is `/auth/action` (Firebase email links), which uses the link's `lang` first.
+1. **`src/proxy.ts`** runs on every page request (not `/api`, `/_next`, `/_vercel` or files with an extension). A path without a locale (`/`) is redirected to `/en` (decision #83: no language detection). The exception is `/auth/action` (Firebase email links), which uses the link's `lang` first.
 2. The **`[locale]` root layout** reads the locale with `next/root-params`, 404s if it isn't supported, and sets `<html lang>`. That fixes the prototype's hard-coded `lang="en"`.
 3. Server Components get translations with `getTranslations()`. Client Components use `useTranslations()` through `NextIntlClientProvider`. The root layout sends only the shell's messages; each page names the namespaces its Client Components use in `<ClientMessages>`, and a test checks nothing is missing ([client-messages.md](client-messages.md)).
 4. All four locales are **prerendered at build time** (`generateStaticParams` in the layout).
