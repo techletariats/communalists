@@ -321,6 +321,7 @@
         "showDetails": "查看详情",
         "hideDetails": "收起详情",
         "readMore": "阅读全文",
+        "readMoreAbout": "阅读更多关于{name}的内容",
         "showLess": "收起",
         "metaKeywordsNear": "{name}互助, {name}附近的互助, {name}互助小组, {name}社区组织, {name}志愿者"
     },

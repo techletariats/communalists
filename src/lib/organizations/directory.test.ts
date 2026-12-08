@@ -484,6 +484,17 @@ describe('snapshot size', () => {
             reach: { scope: 'local' },
         });
         expect(entry!.description.length).toBeLessThanOrEqual(300);
+        expect(entry!.descriptionCut).toBe(true);
+        const short = toDirectoryOrganization('a', {
+            name: 'A',
+            handle: 'a',
+            status: 'active',
+            visibility: 'listed',
+            description: 'Short.',
+            location: { label: 'X', country: 'US', lat: 1, lng: 2 },
+            reach: { scope: 'local' },
+        });
+        expect(short!.descriptionCut).toBeUndefined();
     });
 
     it('flags a shard past the byte limit', () => {

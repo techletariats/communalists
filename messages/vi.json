@@ -321,6 +321,7 @@
         "showDetails": "Xem chi tiết",
         "hideDetails": "Ẩn chi tiết",
         "readMore": "Đọc thêm",
+        "readMoreAbout": "Đọc thêm về {name}",
         "showLess": "Thu gọn",
         "metaKeywordsNear": "tương trợ {name}, tương trợ gần {name}, nhóm tương trợ ở {name}, tổ chức cộng đồng {name}, tình nguyện ở {name}"
     },

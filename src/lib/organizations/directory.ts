@@ -29,6 +29,8 @@ export interface DirectoryOrganization {
     handle: string;
     focusAreas: FocusArea[];
     description: string;
+    /** The description is only an excerpt: the full text is on the organization's page. */
+    descriptionCut?: boolean;
     location: {
         label: string;
         country: CountryCode;
@@ -365,6 +367,10 @@ export function toDirectoryOrganization(
         handle: data.handle,
         focusAreas: data.focusAreas ?? [],
         description: descriptionExcerpt(data.description ?? ''),
+        ...(descriptionExcerpt(data.description ?? '') !==
+        (data.description ?? '').trim()
+            ? { descriptionCut: true }
+            : {}),
         location: {
             label: data.location.label,
             country: data.location.country,
