@@ -25,7 +25,7 @@ All of this goes through `pageMetadata()` in `src/app/[locale]/page-metadata.ts`
 | `/sign-up`, `/sign-in` (`noindex`)      | Create Account, Sign In                           | `metaDescription` in their namespace                                           | none                                          |
 | `/graphics`                             | Free Flyer Maker for Protests and Mutual Aid      | `Graphics.metaDescription` (keywords `Graphics.metaKeywords`, per language)    | `WebApplication` (free, runs in the browser)  |
 
-A search's canonical is the city's path alone: `?radius=` and other filters are the same page to a search engine, so they don't compete with it. Keyword strings use the city's name without its state (`{name}`), because a label's comma would split a keyword in two.
+A search that redirects (plain `/find/organizations`, `/us/CA/…`, an old `?placeId=` link) names the page it lands on as its canonical, because the bare `/find/organizations` redirects too. A search's canonical is the city's path alone: `?radius=` and other filters are the same page to a search engine, so they don't compete with it. Keyword strings use the city's name without its state (`{name}`), because a label's comma would split a keyword in two.
 
 The organization's structured data names only its general area (`location.label`), its website and social links, and its founding year. It leaves out the street address, email and phone even though the page shows them, so nothing beyond what's needed is copied into another format.
 
@@ -58,6 +58,15 @@ Built 2026-11-28 ([decision #72](../decisions/072-share-cards-for-profiles-and-o
 - the city search for each city where a listed **local** group is based. There are about 20,000 US cities, and an empty city page is thin content that can hurt the whole site, so we list only cities with groups. Other cities are still reachable by links.
 
 It's read per request (`connection()`), never at build, because the build has no database credentials. The organization read is cached for a day under `DIRECTORY_TAG`, so it's cleared whenever the directory is, and it reads only the four fields a URL needs.
+
+## Reading Search Console's "Why pages aren't indexed" (2026-12-06)
+
+Most buckets are intended. Every sitemap address (checked: 4,056 URLs, a sample of 239 all 200, no noindex, canonical equal to the URL) is clean.
+
+- **Alternate page with proper canonical, Duplicate without user-selected canonical, Excluded by noindex**: mostly `?next=` variants of `/sign-in` and `/sign-up` (every page links to them with its own address), `?radius=` and other filter or tracking variants, and missing-word, organization and city pages that answer 200 with `noindex` (decision #69). Intended.
+- **Page with redirect**: the `x-default` hreflang address (no locale) redirects by design (307), as do trailing slashes and old `/org`, `/define` paths. Google allows an `x-default` that redirects.
+- **Blocked by robots.txt**: the forms disallowed on 2026-12-04. Intended.
+- **Crawled, currently not indexed**: thin pages (imported organizations with only a generic description, single-organization cities). Improves with content, not code.
 
 ## Checking
 

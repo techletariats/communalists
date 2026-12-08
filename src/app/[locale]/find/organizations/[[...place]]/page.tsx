@@ -88,7 +88,14 @@ export async function generateMetadata({
     const place = city.kind === 'city' ? city.place : null;
     if (!place)
         return pageMetadata({
-            path: findPath('organizations'),
+            // A search that redirects (/find/organizations, /us/CA/…, ?placeId=)
+            // names the page it lands on as its canonical, not itself or the
+            // bare /find/organizations, which also redirects. A search
+            // engine shouldn't be told a redirecting address is the real one.
+            path:
+                city.kind === 'redirect'
+                    ? city.href.split('?')[0]
+                    : findPath('organizations'),
             title: t('metaTitle'),
             description: t('intro'),
         });
