@@ -30,6 +30,7 @@ File names are `NNN-what-it-is-about.md`: a three-digit number (so `ls` lists th
 
 | #                                                                                       | Decision                                                                                           | Date       |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- |
+| [083](083-root-goes-to-english-noindex-api-x-default-english.md)                        | The address with no language goes to English; keep `/api/` out of the index                        | 2026-12-07 |
 | [082](082-send-each-page-only-the-translations-it-uses-and-block-gptbot.md)             | Send each page only the translations it uses; keep GPTBot and crawlers off forms                   | 2026-12-04 |
 | [081](081-site-share-card-per-language.md)                                              | The site's link preview: a share card in each language                                             | 2026-12-02 |
 | [080](080-organization-dashboard-for-members.md)                                        | An organization dashboard for its members                                                          | 2026-11-29 |

@@ -21,14 +21,14 @@ const withLocale = (locale: string, path: string) =>
 
 /**
  * A page's canonical URL and its other languages (hreflang). `x-default` is
- * the address with no locale, which the proxy sends to the visitor's own
- * language. Relative URLs; metadataBase or the caller makes them absolute.
+ * the English page (decision #83), because the address with no locale
+ * redirects.  Relative URLs; metadataBase or the caller makes them absolute.
  */
 export function localizedAlternates(path: string, locale: Locale) {
     const languages: Record<string, string> = {};
     for (const other of routing.locales)
         languages[other] = withLocale(other, path);
-    languages['x-default'] = path;
+    languages['x-default'] = withLocale(routing.defaultLocale, path);
     return { canonical: withLocale(locale, path), languages };
 }
 

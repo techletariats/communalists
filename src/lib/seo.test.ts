@@ -10,7 +10,7 @@ import {
 } from './seo';
 
 describe('localizedAlternates', () => {
-    it('links every language and a locale-less x-default', () => {
+    it('links every language and an English x-default', () => {
         expect(localizedAlternates('/dictionary/mutual-aid', 'es')).toEqual({
             canonical: '/es/dictionary/mutual-aid',
             languages: {
@@ -18,7 +18,7 @@ describe('localizedAlternates', () => {
                 es: '/es/dictionary/mutual-aid',
                 vi: '/vi/dictionary/mutual-aid',
                 zh: '/zh/dictionary/mutual-aid',
-                'x-default': '/dictionary/mutual-aid',
+                'x-default': '/en/dictionary/mutual-aid',
             },
         });
     });
@@ -27,7 +27,7 @@ describe('localizedAlternates', () => {
         const { canonical, languages } = localizedAlternates('/', 'en');
         expect(canonical).toBe('/en');
         expect(languages.vi).toBe('/vi');
-        expect(languages['x-default']).toBe('/');
+        expect(languages['x-default']).toBe('/en');
     });
 });
 
@@ -90,7 +90,7 @@ describe('localizedSitemapEntries', () => {
             'https://communalists.com/zh/organization/sbma',
         ]);
         expect(entries[0].alternates.languages['x-default']).toBe(
-            'https://communalists.com/organization/sbma'
+            'https://communalists.com/en/organization/sbma'
         );
         expect(entries[2].lastModified?.toISOString()).toBe(
             '2026-11-01T00:00:00.000Z'

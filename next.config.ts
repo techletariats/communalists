@@ -98,6 +98,17 @@ const nextConfig: NextConfig = {
             },
         ];
     },
+    // Nothing under /api/ belongs in search results. Share cards stay open to
+    // link-preview crawlers in robots.txt, so the header (not a Disallow)
+    // keeps them out of the index (decision #83).
+    async headers() {
+        return [
+            {
+                source: '/api/:path*',
+                headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+            },
+        ];
+    },
     cacheComponents: true,
     partialPrefetching: true,
     turbopack: {
