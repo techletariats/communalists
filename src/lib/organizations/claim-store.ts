@@ -19,6 +19,7 @@ import {
 } from './claims';
 import { memberCopyOf, type MemberCopy } from './index';
 import { MAX_OWNED_ORGANIZATIONS, type FocusArea } from './options';
+import { syncAfter } from './directory-store';
 
 // Unclaimed organizations and requests to claim them, in Firestore
 // (design: documentation/features/18-unclaimed-organizations.md).
@@ -192,146 +193,154 @@ export async function decideClaim(
     const orgRef = db().collection('organizations').doc(orgId);
     const ref = requests().doc(requestId(orgId, uid));
     const membershipRef = db().collection('memberships').doc(`${orgId}_${uid}`);
-    return db().runTransaction(async (tx) => {
-        logRead('claimRequests');
-        logRead('organizations');
-        const [requestSnap, orgSnap] = await Promise.all([
-            tx.get(ref),
-            tx.get(orgRef),
-        ]);
-        const request = requestSnap.exists
-            ? toRequest(requestSnap.data()!)
-            : null;
-        const orgData = orgSnap.data();
-        const org = orgData
-            ? {
-                  status: orgData.status as 'active' | 'archived',
-                  unclaimed: orgData.claimStatus === 'unclaimed',
-              }
-            : null;
-
-        let ownedCount = 0;
-        let others: FirebaseFirestore.QueryDocumentSnapshot[] = [];
-        if (decision === 'approve') {
-            const [owned, pending] = await Promise.all([
-                request?.intent === 'claim'
-                    ? tx.get(
-                          db()
-                              .collection('memberships')
-                              .where('uid', '==', uid)
-                              .where('role', '==', 'owner')
-                              .where('status', '==', 'active')
-                      )
-                    : null,
-                tx.get(
-                    requests()
-                        .where('orgId', '==', orgId)
-                        .where('status', '==', 'pending')
-                ),
+    return syncAfter(
+        orgId,
+        db().runTransaction(async (tx) => {
+            logRead('claimRequests');
+            logRead('organizations');
+            const [requestSnap, orgSnap] = await Promise.all([
+                tx.get(ref),
+                tx.get(orgRef),
             ]);
-            if (owned) logRead('memberships', Math.max(owned.size, 1));
-            logRead('claimRequests', Math.max(pending.size, 1));
-            ownedCount = owned?.size ?? 0;
-            others = pending.docs.filter((doc) => doc.id !== ref.id);
-        }
+            const request = requestSnap.exists
+                ? toRequest(requestSnap.data()!)
+                : null;
+            const orgData = orgSnap.data();
+            const org = orgData
+                ? {
+                      status: orgData.status as 'active' | 'archived',
+                      unclaimed: orgData.claimStatus === 'unclaimed',
+                  }
+                : null;
 
-        const problem = claimDecisionProblem({
-            decision,
-            request,
-            org,
-            ownedCount,
-            maxOwned: MAX_OWNED_ORGANIZATIONS,
-        });
-        if (problem) return { ok: false, error: problem } as const;
+            let ownedCount = 0;
+            let others: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+            if (decision === 'approve') {
+                const [owned, pending] = await Promise.all([
+                    request?.intent === 'claim'
+                        ? tx.get(
+                              db()
+                                  .collection('memberships')
+                                  .where('uid', '==', uid)
+                                  .where('role', '==', 'owner')
+                                  .where('status', '==', 'active')
+                          )
+                        : null,
+                    tx.get(
+                        requests()
+                            .where('orgId', '==', orgId)
+                            .where('status', '==', 'pending')
+                    ),
+                ]);
+                if (owned) logRead('memberships', Math.max(owned.size, 1));
+                logRead('claimRequests', Math.max(pending.size, 1));
+                ownedCount = owned?.size ?? 0;
+                others = pending.docs.filter((doc) => doc.id !== ref.id);
+            }
 
-        // The new owner's copy comes from their profile now (it may have a
-        // photo since they asked); the request's copy if that can't be read.
-        let claimantCopy: MemberCopy = request!.claimant;
-        if (decision === 'approve' && request!.intent === 'claim') {
-            logRead('users (claimant)');
-            const p = (await tx.get(db().collection('users').doc(uid))).data();
-            if (p?.displayName)
-                claimantCopy = memberCopyOf({
-                    displayName: p.displayName,
-                    username: p.username,
-                    photo: photoOf(p.photo),
-                    profile: {
-                        visibility: profileSettingsOf(p.profile).visibility,
-                    },
-                });
-        }
-
-        const now = FieldValue.serverTimestamp();
-        const target = {
-            uid,
-            displayName: request!.claimant.displayName,
-        };
-        let action: AdminAction = 'denyClaim';
-        if (decision === 'approve' && request!.intent === 'claim') {
-            action = 'approveClaim';
-            tx.update(orgRef, {
-                claimStatus: FieldValue.delete(),
-                claimedBy: uid,
-                claimedAt: now,
-                memberCount: FieldValue.increment(1),
-                updatedAt: now,
+            const problem = claimDecisionProblem({
+                decision,
+                request,
+                org,
+                ownedCount,
+                maxOwned: MAX_OWNED_ORGANIZATIONS,
             });
-            tx.set(membershipRef, {
-                orgId,
+            if (problem) return { ok: false, error: problem } as const;
+
+            // The new owner's copy comes from their profile now (it may have a
+            // photo since they asked); the request's copy if that can't be read.
+            let claimantCopy: MemberCopy = request!.claimant;
+            if (decision === 'approve' && request!.intent === 'claim') {
+                logRead('users (claimant)');
+                const p = (
+                    await tx.get(db().collection('users').doc(uid))
+                ).data();
+                if (p?.displayName)
+                    claimantCopy = memberCopyOf({
+                        displayName: p.displayName,
+                        username: p.username,
+                        photo: photoOf(p.photo),
+                        profile: {
+                            visibility: profileSettingsOf(p.profile).visibility,
+                        },
+                    });
+            }
+
+            const now = FieldValue.serverTimestamp();
+            const target = {
                 uid,
-                role: 'owner',
-                status: 'active',
-                org: {
-                    name: orgData!.name,
-                    handle: orgData!.handle,
-                    focusAreas: (orgData!.focusAreas ?? []) as FocusArea[],
-                    ...(photoOf(orgData!.photo)
-                        ? { photo: photoOf(orgData!.photo)!.small }
-                        : {}),
-                },
-                member: JSON.parse(JSON.stringify(claimantCopy)),
-                joinedAt: now,
-            });
-            tx.create(orgRef.collection('moderationLog').doc(), {
-                action: 'claim',
-                target,
-                actor: { uid: adminUid, team: true },
-                createdAt: now,
-            });
-        } else if (decision === 'approve') {
-            action = 'approveRemoval';
-            tx.update(orgRef, {
-                status: 'archived',
-                archivedAt: now,
-                updatedAt: now,
-            });
-        }
-        tx.update(ref, {
-            status: decision === 'approve' ? 'approved' : 'denied',
-            outcome: 'decided',
-            decidedBy: adminUid,
-            decidedAt: now,
-        });
-        for (const doc of others)
-            tx.update(doc.ref, {
-                status: 'denied',
-                outcome: 'resolvedByOther',
+                displayName: request!.claimant.displayName,
+            };
+            let action: AdminAction = 'denyClaim';
+            if (decision === 'approve' && request!.intent === 'claim') {
+                action = 'approveClaim';
+                tx.update(orgRef, {
+                    claimStatus: FieldValue.delete(),
+                    claimedBy: uid,
+                    claimedAt: now,
+                    memberCount: FieldValue.increment(1),
+                    updatedAt: now,
+                });
+                tx.set(membershipRef, {
+                    orgId,
+                    uid,
+                    role: 'owner',
+                    status: 'active',
+                    org: {
+                        name: orgData!.name,
+                        handle: orgData!.handle,
+                        focusAreas: (orgData!.focusAreas ?? []) as FocusArea[],
+                        ...(photoOf(orgData!.photo)
+                            ? { photo: photoOf(orgData!.photo)!.small }
+                            : {}),
+                    },
+                    member: JSON.parse(JSON.stringify(claimantCopy)),
+                    joinedAt: now,
+                });
+                tx.create(orgRef.collection('moderationLog').doc(), {
+                    action: 'claim',
+                    target,
+                    actor: { uid: adminUid, team: true },
+                    createdAt: now,
+                });
+            } else if (decision === 'approve') {
+                action = 'approveRemoval';
+                tx.update(orgRef, {
+                    status: 'archived',
+                    archivedAt: now,
+                    updatedAt: now,
+                });
+            }
+            tx.update(ref, {
+                status: decision === 'approve' ? 'approved' : 'denied',
+                outcome: 'decided',
                 decidedBy: adminUid,
                 decidedAt: now,
             });
-        tx.create(db().collection('adminLog').doc(), {
-            action,
-            orgId,
-            orgName: orgData?.name ?? request!.org.name,
-            actorUid: adminUid,
-            target,
-            createdAt: now,
-        });
-        return {
-            ok: true,
-            intent: request!.intent,
-            handle: orgData?.handle ?? request!.org.handle,
-            closedUids: [uid, ...others.map((doc) => doc.data().uid as string)],
-        } as const;
-    });
+            for (const doc of others)
+                tx.update(doc.ref, {
+                    status: 'denied',
+                    outcome: 'resolvedByOther',
+                    decidedBy: adminUid,
+                    decidedAt: now,
+                });
+            tx.create(db().collection('adminLog').doc(), {
+                action,
+                orgId,
+                orgName: orgData?.name ?? request!.org.name,
+                actorUid: adminUid,
+                target,
+                createdAt: now,
+            });
+            return {
+                ok: true,
+                intent: request!.intent,
+                handle: orgData?.handle ?? request!.org.handle,
+                closedUids: [
+                    uid,
+                    ...others.map((doc) => doc.data().uid as string),
+                ],
+            } as const;
+        })
+    );
 }

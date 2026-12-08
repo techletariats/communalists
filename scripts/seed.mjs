@@ -660,6 +660,11 @@ for (const { from, to, status, daysAgo } of comradeships) {
 }
 await pairBatch.commit();
 
+// The directory snapshot (src/lib/organizations/directory-store.ts) is built
+// from the organizations; delete it so the app's next read rebuilds it.
+for (let n = 0; n < 8; n++)
+    await db.collection('meta').doc(`directory-${n}`).delete();
+
 say(
     `Seeded ${users.length} accounts, ${organizations.length - skipped} organizations, ${definitions.length} dictionary words, ${seededComments.length} comments and ${comradeships.length} comradeships. Password for all: ${password}. Main accounts:`
 );

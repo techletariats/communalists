@@ -42,7 +42,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
 
     for (const org of organizations) {
-        add(organizationPath(org.handle));
+        add(organizationPath(org.handle), org.updatedAt);
         if (org.reach !== 'local' || !isSupportedCountry(org.country)) continue;
         const place = getPlace(org.country, org.placeId);
         if (place) add(directoryHref(DEFAULT_FILTERS, place.slug));

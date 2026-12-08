@@ -1,7 +1,6 @@
 import 'server-only';
 
 import { FieldValue } from 'firebase-admin/firestore';
-import { geohashQueryBounds } from 'geofire-common';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 
@@ -23,10 +22,18 @@ import { missingDetails } from './details';
 import { changedFields, COPIED_FIELDS, type OrgEditField } from './edit';
 import { claimBlocks, handleHeldUntil, nextHandleChangeAt } from './handle';
 import {
-    MAX_RADIUS_MILES,
-    distanceMiles,
+    international,
+    localWithin,
+    nationalIn,
+    sitemapEntries,
     type DirectoryOrganization,
+    type SitemapOrganization,
 } from './directory';
+import {
+    readDirectory,
+    syncAfter,
+    syncDirectoryQuietly,
+} from './directory-store';
 import {
     moderationProblem,
     ROLE_CHANGES,
@@ -203,15 +210,22 @@ export async function getOrganizationById(
         : null;
 }
 
-/** The organization at this handle, cached. A miss may be stale: confirm with getOrganizationByHandleFresh. */
+/** The organization at this handle, cached (a miss only for minutes). Decide access on getOrganizationByHandleFresh. */
 export async function getOrganizationByHandle(
     handle: string
 ): Promise<Organization | null> {
     'use cache';
     cacheTag(handleTag(handle));
-    cacheLife('hours');
     const org = await readByHandle(handle);
-    if (org) cacheTag(orgTag(org.id));
+    if (org) {
+        cacheTag(orgTag(org.id));
+        cacheLife('hours');
+    } else {
+        // A miss is remembered for minutes only, so a handle claimed on
+        // another server instance shows up soon, and crawlers guessing
+        // handles don't each cost a read per hour (decision #84).
+        cacheLife('minutes');
+    }
     return org;
 }
 
@@ -354,44 +368,53 @@ export async function createOrganization(
     const handleRef = handles().doc(input.handle);
     const membershipRef = memberships().doc(membershipId(orgRef.id, uid));
 
-    return db().runTransaction(async (tx) => {
-        logRead('handles');
-        // A held old handle can be taken once its hold has run out.
-        if (claimBlocks(toClaim(await tx.get(handleRef)), null, Date.now())) {
-            return { ok: false, error: 'handleTaken' } as const;
-        }
-        const owned = await tx.get(
-            memberships()
-                .where('uid', '==', uid)
-                .where('role', '==', 'owner')
-                .where('status', '==', 'active')
-        );
-        logRead('memberships', Math.max(owned.size, 1));
-        if (owned.size >= MAX_OWNED_ORGANIZATIONS) {
-            return { ok: false, error: 'ownedLimit' } as const;
-        }
+    return syncAfter(
+        orgRef.id,
+        db().runTransaction(async (tx) => {
+            logRead('handles');
+            // A held old handle can be taken once its hold has run out.
+            if (
+                claimBlocks(toClaim(await tx.get(handleRef)), null, Date.now())
+            ) {
+                return { ok: false, error: 'handleTaken' } as const;
+            }
+            const owned = await tx.get(
+                memberships()
+                    .where('uid', '==', uid)
+                    .where('role', '==', 'owner')
+                    .where('status', '==', 'active')
+            );
+            logRead('memberships', Math.max(owned.size, 1));
+            if (owned.size >= MAX_OWNED_ORGANIZATIONS) {
+                return { ok: false, error: 'ownedLimit' } as const;
+            }
 
-        const now = FieldValue.serverTimestamp();
-        tx.create(orgRef, {
-            ...newOrganizationFields(input, location, uid),
-            memberCount: 1,
-        });
-        tx.set(handleRef, { orgId: orgRef.id, createdAt: now });
-        tx.create(membershipRef, {
-            orgId: orgRef.id,
-            uid,
-            role: 'owner',
-            status: 'active',
-            org: {
-                name: input.name,
+            const now = FieldValue.serverTimestamp();
+            tx.create(orgRef, {
+                ...newOrganizationFields(input, location, uid),
+                memberCount: 1,
+            });
+            tx.set(handleRef, { orgId: orgRef.id, createdAt: now });
+            tx.create(membershipRef, {
+                orgId: orgRef.id,
+                uid,
+                role: 'owner',
+                status: 'active',
+                org: {
+                    name: input.name,
+                    handle: input.handle,
+                    focusAreas: input.focusAreas,
+                },
+                member: memberCopy(member),
+                joinedAt: now,
+            });
+            return {
+                ok: true,
+                orgId: orgRef.id,
                 handle: input.handle,
-                focusAreas: input.focusAreas,
-            },
-            member: memberCopy(member),
-            joinedAt: now,
-        });
-        return { ok: true, orgId: orgRef.id, handle: input.handle } as const;
-    });
+            } as const;
+        })
+    );
 }
 
 /**
@@ -410,177 +433,81 @@ export async function createUnclaimedOrganization(
 > {
     const orgRef = organizations().doc();
     const handleRef = handles().doc(input.handle);
-    return db().runTransaction(async (tx) => {
-        logRead('handles');
-        if (claimBlocks(toClaim(await tx.get(handleRef)), null, Date.now())) {
-            return { ok: false, error: 'handleTaken' } as const;
-        }
-        const now = FieldValue.serverTimestamp();
-        tx.create(orgRef, {
-            ...newOrganizationFields(input, location, adminUid),
-            claimStatus: 'unclaimed',
-            memberCount: 0,
-        });
-        tx.set(handleRef, { orgId: orgRef.id, createdAt: now });
-        tx.create(db().collection('adminLog').doc(), {
-            action: 'createUnclaimed',
-            orgId: orgRef.id,
-            orgName: input.name,
-            actorUid: adminUid,
-            createdAt: now,
-        });
-        return { ok: true, orgId: orgRef.id, handle: input.handle } as const;
-    });
+    return syncAfter(
+        orgRef.id,
+        db().runTransaction(async (tx) => {
+            logRead('handles');
+            if (
+                claimBlocks(toClaim(await tx.get(handleRef)), null, Date.now())
+            ) {
+                return { ok: false, error: 'handleTaken' } as const;
+            }
+            const now = FieldValue.serverTimestamp();
+            tx.create(orgRef, {
+                ...newOrganizationFields(input, location, adminUid),
+                claimStatus: 'unclaimed',
+                memberCount: 0,
+            });
+            tx.set(handleRef, { orgId: orgRef.id, createdAt: now });
+            tx.create(db().collection('adminLog').doc(), {
+                action: 'createUnclaimed',
+                orgId: orgRef.id,
+                orgName: input.name,
+                actorUid: adminUid,
+                createdAt: now,
+            });
+            return {
+                ok: true,
+                orgId: orgRef.id,
+                handle: input.handle,
+            } as const;
+        })
+    );
 }
 
-// --- Directory (finding organizations). Listed, active groups only. Each
-// read is cached under DIRECTORY_TAG; filtering happens in memory
-// (./directory.ts), so the queries need no composite indexes.
+// --- Directory (finding organizations). Listed, active groups only. One
+// cached read of the directory snapshot (./directory-store.ts: a few
+// documents, cleared with DIRECTORY_TAG); everything else filters in memory
+// (./directory.ts), so no query scans `organizations`.
 
-function toDirectoryOrganization(
-    id: string,
-    data: FirebaseFirestore.DocumentData
-): DirectoryOrganization | null {
-    if (data.status !== 'active' || data.visibility !== 'listed') return null;
-    return {
-        id,
-        name: data.name,
-        handle: data.handle,
-        focusAreas: data.focusAreas ?? [],
-        description: data.description ?? '',
-        location: {
-            label: data.location.label,
-            country: data.location.country,
-            lat: data.location.lat,
-            lng: data.location.lng,
-        },
-        reach: data.reach.scope,
-        ...(data.reach.scope === 'local' && data.reach.radiusMiles
-            ? { radiusMiles: data.reach.radiusMiles }
-            : {}),
-        ...(data.foundedYear ? { foundedYear: data.foundedYear } : {}),
-        languages: data.languages ?? [],
-        memberCount: data.memberCount ?? 0,
-        ...(data.website ? { website: data.website } : {}),
-        socials: socialLinksOf(data.socials),
-        unclaimed: data.claimStatus === 'unclaimed',
-        ...(photoOf(data.photo) ? { photo: photoOf(data.photo)!.small } : {}),
-    };
+/** Every listed, active organization, from the snapshot. The only directory read. */
+export async function getDirectory(): Promise<DirectoryOrganization[]> {
+    'use cache';
+    cacheTag(DIRECTORY_TAG);
+    cacheLife('hours');
+    return readDirectory();
 }
 
-/**
- * Local groups based within MAX_RADIUS_MILES of a point, cached per city.
- * Geohash ranges around the point (geofire's bounds), then exact distance.
- */
+/** Local groups based within MAX_RADIUS_MILES of a point. */
 export async function getDirectoryLocal(origin: {
     placeId: string;
     lat: number;
     lng: number;
 }): Promise<DirectoryOrganization[]> {
-    'use cache';
-    cacheTag(DIRECTORY_TAG);
-    cacheLife('hours');
-    const bounds = geohashQueryBounds(
-        [origin.lat, origin.lng],
-        MAX_RADIUS_MILES * 1609.344
-    );
-    const snapshots = await Promise.all(
-        bounds.map(([start, end]) =>
-            organizations()
-                .orderBy('location.geohash')
-                .startAt(start)
-                .endAt(end)
-                .get()
-        )
-    );
-    const found: DirectoryOrganization[] = [];
-    for (const snapshot of snapshots) {
-        logRead('organizations', Math.max(snapshot.size, 1));
-        for (const doc of snapshot.docs) {
-            const org = toDirectoryOrganization(doc.id, doc.data());
-            if (
-                org?.reach === 'local' &&
-                distanceMiles(origin, org.location) <= MAX_RADIUS_MILES
-            )
-                found.push(org);
-        }
-    }
-    return found;
+    return localWithin(await getDirectory(), origin);
 }
 
-/** Nationwide groups based in this country, cached per country. */
+/** Nationwide groups based in this country. */
 export async function getDirectoryNational(
     country: CountryCode
 ): Promise<DirectoryOrganization[]> {
-    'use cache';
-    cacheTag(DIRECTORY_TAG);
-    cacheLife('hours');
-    const snapshot = await organizations()
-        .where('reach.scope', '==', 'national')
-        .where('location.country', '==', country)
-        .where('status', '==', 'active')
-        .where('visibility', '==', 'listed')
-        .get();
-    logRead('organizations', Math.max(snapshot.size, 1));
-    return snapshot.docs.flatMap(
-        (doc) => toDirectoryOrganization(doc.id, doc.data()) ?? []
-    );
+    return nationalIn(await getDirectory(), country);
 }
 
-/** International groups, cached. */
+/** International groups. */
 export async function getDirectoryInternational(): Promise<
     DirectoryOrganization[]
 > {
-    'use cache';
-    cacheTag(DIRECTORY_TAG);
-    cacheLife('hours');
-    const snapshot = await organizations()
-        .where('reach.scope', '==', 'international')
-        .where('status', '==', 'active')
-        .where('visibility', '==', 'listed')
-        .get();
-    logRead('organizations', Math.max(snapshot.size, 1));
-    return snapshot.docs.flatMap(
-        (doc) => toDirectoryOrganization(doc.id, doc.data()) ?? []
-    );
+    return international(await getDirectory());
 }
 
-/** A listed group's address and city, for the sitemap. */
-export interface SitemapOrganization {
-    handle: string;
-    country: string;
-    placeId: string;
-    reach: ReachScope;
-}
+export type { SitemapOrganization };
 
-/**
- * Every listed, active group, for the sitemap (technical/seo.md). Cached a
- * day and cleared with the directory; only the fields a URL needs are read.
- */
+/** Every listed, active group, for the sitemap (technical/seo.md). */
 export async function getSitemapOrganizations(): Promise<
     SitemapOrganization[]
 > {
-    'use cache';
-    cacheTag(DIRECTORY_TAG);
-    cacheLife('days');
-    const snapshot = await organizations()
-        .where('status', '==', 'active')
-        .where('visibility', '==', 'listed')
-        .select('handle', 'location.country', 'location.placeId', 'reach.scope')
-        .get();
-    logRead('organizations', Math.max(snapshot.size, 1));
-    return snapshot.docs.flatMap((doc) => {
-        const data = doc.data();
-        if (!data.handle) return [];
-        return [
-            {
-                handle: data.handle,
-                country: data.location?.country ?? '',
-                placeId: data.location?.placeId ?? '',
-                reach: data.reach?.scope ?? 'local',
-            },
-        ];
-    });
+    return sitemapEntries(await getDirectory());
 }
 
 // --- People: joining, leaving, moderating. Every write is a transaction that
@@ -746,50 +673,56 @@ export async function joinOrganization(
 ): Promise<JoinResult> {
     const orgRef = organizations().doc(orgId);
     const ref = memberships().doc(membershipId(orgId, uid));
-    return db().runTransaction(async (tx) => {
-        logRead('organizations');
-        logRead('memberships');
-        const [orgSnap, existing] = await Promise.all([
-            tx.get(orgRef),
-            tx.get(ref),
-        ]);
-        const org = orgSnap.exists
-            ? toOrganization(orgSnap.id, orgSnap.data()!)
-            : null;
-        if (!org || org.status !== 'active')
-            return { ok: false, error: 'notFound' } as const;
-        // Nobody can approve requests until someone claims it.
-        if (org.unclaimed) return { ok: false, error: 'unclaimed' } as const;
-        const status = existing.data()?.status as MembershipStatus | undefined;
-        if (status === 'banned') return { ok: false, error: 'banned' } as const;
-        if (status === 'active' || status === 'pending')
-            return { ok: true, status } as const;
-        if (org.joinPolicy === 'invite')
-            return { ok: false, error: 'inviteOnly' } as const;
+    return syncAfter(
+        orgId,
+        db().runTransaction(async (tx) => {
+            logRead('organizations');
+            logRead('memberships');
+            const [orgSnap, existing] = await Promise.all([
+                tx.get(orgRef),
+                tx.get(ref),
+            ]);
+            const org = orgSnap.exists
+                ? toOrganization(orgSnap.id, orgSnap.data()!)
+                : null;
+            if (!org || org.status !== 'active')
+                return { ok: false, error: 'notFound' } as const;
+            // Nobody can approve requests until someone claims it.
+            if (org.unclaimed)
+                return { ok: false, error: 'unclaimed' } as const;
+            const status = existing.data()?.status as
+                MembershipStatus | undefined;
+            if (status === 'banned')
+                return { ok: false, error: 'banned' } as const;
+            if (status === 'active' || status === 'pending')
+                return { ok: true, status } as const;
+            if (org.joinPolicy === 'invite')
+                return { ok: false, error: 'inviteOnly' } as const;
 
-        const now = FieldValue.serverTimestamp();
-        const open = org.joinPolicy === 'open';
-        tx.set(ref, {
-            orgId,
-            uid,
-            role: 'member',
-            status: open ? 'active' : 'pending',
-            org: {
-                name: org.name,
-                handle: org.handle,
-                focusAreas: org.focusAreas,
-                ...(org.photo ? { photo: org.photo.small } : {}),
-            },
-            member: memberCopy(member),
-            ...(open ? { joinedAt: now } : { requestedAt: now }),
-        });
-        if (open)
-            tx.update(orgRef, {
-                memberCount: FieldValue.increment(1),
-                updatedAt: now,
+            const now = FieldValue.serverTimestamp();
+            const open = org.joinPolicy === 'open';
+            tx.set(ref, {
+                orgId,
+                uid,
+                role: 'member',
+                status: open ? 'active' : 'pending',
+                org: {
+                    name: org.name,
+                    handle: org.handle,
+                    focusAreas: org.focusAreas,
+                    ...(org.photo ? { photo: org.photo.small } : {}),
+                },
+                member: memberCopy(member),
+                ...(open ? { joinedAt: now } : { requestedAt: now }),
             });
-        return { ok: true, status: open ? 'active' : 'pending' } as const;
-    });
+            if (open)
+                tx.update(orgRef, {
+                    memberCount: FieldValue.increment(1),
+                    updatedAt: now,
+                });
+            return { ok: true, status: open ? 'active' : 'pending' } as const;
+        })
+    );
 }
 
 /** Withdraws the user's own pending request. */
@@ -812,30 +745,33 @@ export async function leaveOrganization(
 ): Promise<LeaveResult> {
     const orgRef = organizations().doc(orgId);
     const ref = memberships().doc(membershipId(orgId, uid));
-    return db().runTransaction(async (tx) => {
-        logRead('memberships');
-        const snap = await tx.get(ref);
-        const d = snap.data();
-        if (d?.status !== 'active')
-            return { ok: false, error: 'notMember' } as const;
-        if (d.role === 'owner') {
-            const owners = await tx.get(
-                memberships()
-                    .where('orgId', '==', orgId)
-                    .where('role', '==', 'owner')
-                    .where('status', '==', 'active')
-            );
-            logRead('memberships', Math.max(owners.size, 1));
-            if (owners.size <= 1)
-                return { ok: false, error: 'lastOwner' } as const;
-        }
-        tx.delete(ref);
-        tx.update(orgRef, {
-            memberCount: FieldValue.increment(-1),
-            updatedAt: FieldValue.serverTimestamp(),
-        });
-        return { ok: true } as const;
-    });
+    return syncAfter(
+        orgId,
+        db().runTransaction(async (tx) => {
+            logRead('memberships');
+            const snap = await tx.get(ref);
+            const d = snap.data();
+            if (d?.status !== 'active')
+                return { ok: false, error: 'notMember' } as const;
+            if (d.role === 'owner') {
+                const owners = await tx.get(
+                    memberships()
+                        .where('orgId', '==', orgId)
+                        .where('role', '==', 'owner')
+                        .where('status', '==', 'active')
+                );
+                logRead('memberships', Math.max(owners.size, 1));
+                if (owners.size <= 1)
+                    return { ok: false, error: 'lastOwner' } as const;
+            }
+            tx.delete(ref);
+            tx.update(orgRef, {
+                memberCount: FieldValue.increment(-1),
+                updatedAt: FieldValue.serverTimestamp(),
+            });
+            return { ok: true } as const;
+        })
+    );
 }
 
 export type ModerateResult =
@@ -859,97 +795,104 @@ export async function moderateMember(
     const actorRef = memberships().doc(membershipId(orgId, actorUid));
     const targetRef = memberships().doc(membershipId(orgId, targetUid));
     const logRef = orgRef.collection('moderationLog').doc();
-    return db().runTransaction(async (tx) => {
-        logRead('memberships', 2);
-        const [actorSnap, targetSnap] = await Promise.all([
-            tx.get(actorRef),
-            tx.get(targetRef),
-        ]);
-        const actor = actorSnap.data();
-        const target = targetSnap.data();
-        const problem = moderationProblem({
-            action,
-            actorUid,
-            actorRole: actor?.status === 'active' ? actor.role : null,
-            target: target
-                ? { uid: targetUid, role: target.role, status: target.status }
-                : null,
-            reason,
-        });
-        if (problem) return { ok: false, error: problem } as const;
-
-        // A new owner must stay within the owned-organizations limit.
-        if (action === 'makeOwner') {
-            const owned = await tx.get(
-                memberships()
-                    .where('uid', '==', targetUid)
-                    .where('role', '==', 'owner')
-                    .where('status', '==', 'active')
-            );
-            logRead('memberships', Math.max(owned.size, 1));
-            if (owned.size >= MAX_OWNED_ORGANIZATIONS)
-                return { ok: false, error: 'ownedLimit' } as const;
-        }
-
-        const now = FieldValue.serverTimestamp();
-        const text = reason?.trim() || undefined;
-        const countChange =
-            action === 'approve'
-                ? 1
-                : action === 'remove' || action === 'ban'
-                  ? -1
-                  : 0;
-        switch (action) {
-            case 'makeModerator':
-            case 'makeOwner':
-            case 'makeMember':
-                tx.update(targetRef, { role: ROLE_CHANGES[action] });
-                break;
-            case 'approve':
-                tx.update(targetRef, {
-                    status: 'active',
-                    joinedAt: now,
-                    requestedAt: FieldValue.delete(),
-                });
-                break;
-            case 'deny':
-            case 'remove':
-            case 'unban':
-                tx.delete(targetRef);
-                break;
-            case 'block':
-            case 'ban':
-                // A ban keeps the record so they can't ask again.
-                tx.update(targetRef, {
-                    status: 'banned',
-                    role: 'member',
-                    bannedAt: now,
-                    banReason: text,
-                    joinedAt: FieldValue.delete(),
-                    requestedAt: FieldValue.delete(),
-                });
-                break;
-        }
-        if (countChange)
-            tx.update(orgRef, {
-                memberCount: FieldValue.increment(countChange),
-                updatedAt: now,
+    return syncAfter(
+        orgId,
+        db().runTransaction(async (tx) => {
+            logRead('memberships', 2);
+            const [actorSnap, targetSnap] = await Promise.all([
+                tx.get(actorRef),
+                tx.get(targetRef),
+            ]);
+            const actor = actorSnap.data();
+            const target = targetSnap.data();
+            const problem = moderationProblem({
+                action,
+                actorUid,
+                actorRole: actor?.status === 'active' ? actor.role : null,
+                target: target
+                    ? {
+                          uid: targetUid,
+                          role: target.role,
+                          status: target.status,
+                      }
+                    : null,
+                reason,
             });
-        tx.create(logRef, {
-            action,
-            target: {
-                uid: targetUid,
-                displayName: target!.member?.displayName ?? '',
-            },
-            actor: {
-                uid: actorUid,
-                displayName: actor!.member?.displayName ?? '',
-            },
-            ...(text ? { reason: text } : {}),
-            createdAt: now,
-        });
-        return { ok: true, targetUid } as const;
-    });
+            if (problem) return { ok: false, error: problem } as const;
+
+            // A new owner must stay within the owned-organizations limit.
+            if (action === 'makeOwner') {
+                const owned = await tx.get(
+                    memberships()
+                        .where('uid', '==', targetUid)
+                        .where('role', '==', 'owner')
+                        .where('status', '==', 'active')
+                );
+                logRead('memberships', Math.max(owned.size, 1));
+                if (owned.size >= MAX_OWNED_ORGANIZATIONS)
+                    return { ok: false, error: 'ownedLimit' } as const;
+            }
+
+            const now = FieldValue.serverTimestamp();
+            const text = reason?.trim() || undefined;
+            const countChange =
+                action === 'approve'
+                    ? 1
+                    : action === 'remove' || action === 'ban'
+                      ? -1
+                      : 0;
+            switch (action) {
+                case 'makeModerator':
+                case 'makeOwner':
+                case 'makeMember':
+                    tx.update(targetRef, { role: ROLE_CHANGES[action] });
+                    break;
+                case 'approve':
+                    tx.update(targetRef, {
+                        status: 'active',
+                        joinedAt: now,
+                        requestedAt: FieldValue.delete(),
+                    });
+                    break;
+                case 'deny':
+                case 'remove':
+                case 'unban':
+                    tx.delete(targetRef);
+                    break;
+                case 'block':
+                case 'ban':
+                    // A ban keeps the record so they can't ask again.
+                    tx.update(targetRef, {
+                        status: 'banned',
+                        role: 'member',
+                        bannedAt: now,
+                        banReason: text,
+                        joinedAt: FieldValue.delete(),
+                        requestedAt: FieldValue.delete(),
+                    });
+                    break;
+            }
+            if (countChange)
+                tx.update(orgRef, {
+                    memberCount: FieldValue.increment(countChange),
+                    updatedAt: now,
+                });
+            tx.create(logRef, {
+                action,
+                target: {
+                    uid: targetUid,
+                    displayName: target!.member?.displayName ?? '',
+                },
+                actor: {
+                    uid: actorUid,
+                    displayName: actor!.member?.displayName ?? '',
+                },
+                ...(text ? { reason: text } : {}),
+                createdAt: now,
+            });
+            return { ok: true, targetUid } as const;
+        })
+    );
 }
 
 /**
@@ -1149,6 +1092,7 @@ export async function updateOrganization(
         } as const;
     });
     if (!result.ok) return result;
+    await syncDirectoryQuietly(orgId);
 
     let copyHolders: string[] = [];
     if (result.changed.some((field) => COPIED_FIELDS.includes(field))) {
@@ -1260,6 +1204,7 @@ export async function setOrganizationPhoto(
         } as const;
     });
     if (!result.ok) return result;
+    await syncDirectoryQuietly(orgId);
 
     const snapshot = await memberships().where('orgId', '==', orgId).get();
     logRead('memberships', Math.max(snapshot.size, 1));

@@ -30,6 +30,8 @@ export interface OrganizationListingProps extends Omit<
     'role'
 > {
     description: string;
+    /** The description is an excerpt: "Read more" opens the organization's page instead of expanding. */
+    descriptionCut?: boolean;
     languages: OrgLanguage[];
     memberCount: number;
     /** A local group's area: "Within 10 mi of San Jose, California". */
@@ -61,6 +63,7 @@ const chipClass =
  */
 export function OrganizationListing({
     description,
+    descriptionCut = false,
     languages,
     memberCount,
     servesWithin,
@@ -193,32 +196,53 @@ export function OrganizationListing({
                         ref={descriptionRef}
                         id={descriptionId}
                         onClick={
-                            clamped && !fullDescription
+                            clamped && !fullDescription && !descriptionCut
                                 ? expandFromText
                                 : undefined
                         }
                         className={cn(
                             'text-sm break-words whitespace-pre-line',
                             !fullDescription && 'line-clamp-4',
-                            clamped && !fullDescription && 'cursor-pointer',
+                            clamped &&
+                                !fullDescription &&
+                                !descriptionCut &&
+                                'cursor-pointer',
                             !description && 'text-muted-foreground'
                         )}
                     >
                         {description || t('page.noDescription')}
                     </p>
-                    {clamped && (
-                        <button
-                            type="button"
-                            aria-expanded={fullDescription}
-                            aria-controls={descriptionId}
-                            onClick={() => setFullDescription(!fullDescription)}
+                    {descriptionCut ? (
+                        <Link
+                            href={organizationPath(card.handle)}
+                            {...track('org-open', {
+                                org: card.handle,
+                                from: 'find',
+                            })}
+                            aria-label={tFind('readMoreAbout', {
+                                name: card.name,
+                            })}
                             className="rounded-sm text-sm font-medium underline underline-offset-4 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
-                            {fullDescription
-                                ? tFind('showLess')
-                                : tFind('readMore')}
-                            <span className="sr-only">: {card.name}</span>
-                        </button>
+                            {tFind('readMore')}
+                        </Link>
+                    ) : (
+                        clamped && (
+                            <button
+                                type="button"
+                                aria-expanded={fullDescription}
+                                aria-controls={descriptionId}
+                                onClick={() =>
+                                    setFullDescription(!fullDescription)
+                                }
+                                className="rounded-sm text-sm font-medium underline underline-offset-4 hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                                {fullDescription
+                                    ? tFind('showLess')
+                                    : tFind('readMore')}
+                                <span className="sr-only">: {card.name}</span>
+                            </button>
+                        )
                     )}
                 </div>
 

@@ -321,6 +321,7 @@
         "showDetails": "Show details",
         "hideDetails": "Hide details",
         "readMore": "Read more",
+        "readMoreAbout": "Read more about {name}",
         "showLess": "Show less",
         "metaKeywordsNear": "mutual aid {name}, mutual aid near {name}, mutual aid groups in {name}, community organizations {name}, volunteer in {name}"
     },

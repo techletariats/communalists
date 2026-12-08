@@ -321,6 +321,7 @@
         "showDetails": "Ver detalles",
         "hideDetails": "Ocultar detalles",
         "readMore": "Leer más",
+        "readMoreAbout": "Leer más sobre {name}",
         "showLess": "Mostrar menos",
         "metaKeywordsNear": "ayuda mutua {name}, ayuda mutua cerca de {name}, grupos de ayuda mutua en {name}, organizaciones comunitarias {name}, voluntariado en {name}"
     },

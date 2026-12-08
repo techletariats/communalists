@@ -85,8 +85,22 @@ export async function photoForCard(
     return `data:image/png;base64,${png.toString('base64')}`;
 }
 
-/** Cached by apps and the CDN for an hour; a changed card gets a new link. */
-const HEADERS = { 'Cache-Control': 'public, max-age=3600, s-maxage=3600' };
+/**
+ * Apps cache a card for an hour and the CDN for a day, then serve it stale
+ * for a week while a new one renders: a changed card gets a new link (`?v=`),
+ * so the old one never needs to be fresher than that (decision #84).
+ */
+const HEADERS = {
+    'Cache-Control':
+        'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800',
+};
+
+/** An unknown or malformed address: remembered for 5 minutes, so crawlers guessing handles don't each reach the database. */
+export const notFoundCard = () =>
+    new Response(null, {
+        status: 404,
+        headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' },
+    });
 
 export async function shareCard({
     name,

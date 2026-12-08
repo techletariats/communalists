@@ -80,12 +80,12 @@ Decided 2026-11-27 ([decision #63](../decisions/063-url-scheme-find-kinds-and-or
 - **Dashboard:** "Find organizations near you" shows the 3 closest local groups within 25 mi that you're not already in, and links to `/find/organizations`.
 - **On an organization's page:** "Other organizations near {city}" lists up to **4** other local groups based within **50 mi** of its city, closest first ("5 mi from here · Berkeley, California", or "Also in {city}"), with the Unclaimed label where it applies, and links to `/find/organizations` from that city at 50 mi. Each card opens that group's page. The section is hidden when nothing is near. It uses the same cached read as `/find/organizations` (one per city), so it adds no reads for a city someone has already searched from ([decision #38](../decisions/038-nearby-organizations-on-organization-page.md), `nearbyOrganizations` in `src/lib/organizations/directory.ts`).
 
-**How it reads.** Three cached reads, all tagged `directory`, cleared when an organization is created (and by the dev toolbar's reset):
+**How it reads.** One cached read, `getDirectory()`, tagged `directory` and cleared whenever a group's listing changes: the **directory snapshot**, four small `meta/directory-N` documents holding every listed, active group (decision #84, [firebase.md](../technical/firebase.md#the-directory-snapshot-2026-12-08-decision-84)). It costs 4 reads, not a scan of every group. Everything else is in memory (`src/lib/organizations/directory.ts`):
 
-- local groups within 100 mi of the city: geohash range queries on `location.geohash` (geofire's bounds), then exact distance. Cached per city, so the distance and other filters cost no reads;
-- nationwide groups in a country, and international groups: equality-only queries.
+- local groups within 100 mi of the city: exact distance on the groups' coordinates (`getDirectoryLocal`);
+- nationwide groups in a country (`getDirectoryNational`), and international groups (`getDirectoryInternational`).
 
-Filtering and sorting happen in memory (`src/lib/organizations/directory.ts`), so no composite indexes are needed. This reads every group in a 100 mi circle once per city per cache lifetime, which is fine at today's size. With thousands of groups per region, add paging and push the reach and status filters into the queries (with indexes).
+Filtering and sorting happen in memory, so no queries or composite indexes are needed. Every write that changes how a group is listed updates its entry (`syncDirectoryEntry`); `pnpm directory:rebuild` rebuilds the lot. If the snapshot nears 1 MiB per document, raise `DIRECTORY_SHARDS`.
 
 ## Joining
 

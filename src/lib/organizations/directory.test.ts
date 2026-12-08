@@ -7,8 +7,20 @@ import {
     filterDirectory,
     focusAreaHref,
     homeSearchHref,
+    DIRECTORY_SHARDS,
+    anyShardOversized,
+    descriptionExcerpt,
+    shardBytes,
+    directoryShardOf,
+    international,
+    joinShards,
+    localWithin,
+    nationalIn,
     nearbyOrganizations,
     parseDirectorySearch,
+    sitemapEntries,
+    splitIntoShards,
+    toDirectoryOrganization,
     type DirectoryFilters,
     type DirectoryOrganization,
 } from './directory';
@@ -325,5 +337,174 @@ describe('activeFilterCount', () => {
                 })
             )
         ).toBe(5);
+    });
+});
+
+describe('the directory snapshot', () => {
+    const stored = (overrides: Record<string, unknown> = {}) => ({
+        name: 'Oakland Auto Club',
+        handle: 'oakland-auto-club',
+        status: 'active',
+        visibility: 'listed',
+        focusAreas: ['food'],
+        description: 'Rides for neighbors.',
+        location: {
+            label: 'Oakland, CA',
+            country: 'US',
+            lat: 37.8,
+            lng: -122.27,
+            placeId: '5378538',
+            geohash: '9q9p',
+        },
+        reach: { scope: 'local', radiusMiles: 10, radiusKm: 16 },
+        languages: ['en'],
+        memberCount: 12,
+        // Not part of the listing:
+        contactEmail: 'private@example.org',
+        createdBy: 'uid-1',
+        ...overrides,
+    });
+
+    it('keeps only what listings show, and nothing private', () => {
+        const entry = toDirectoryOrganization('abc', stored());
+        expect(entry).toMatchObject({
+            id: 'abc',
+            handle: 'oakland-auto-club',
+            reach: 'local',
+            radiusMiles: 10,
+            memberCount: 12,
+            unclaimed: false,
+            location: { country: 'US', placeId: '5378538', lat: 37.8 },
+        });
+        expect(JSON.stringify(entry)).not.toContain('private@example.org');
+        expect(JSON.stringify(entry)).not.toContain('geohash');
+        expect(JSON.stringify(entry)).not.toContain('uid-1');
+    });
+
+    it('leaves out archived and unlisted groups', () => {
+        expect(
+            toDirectoryOrganization('a', stored({ status: 'archived' }))
+        ).toBeNull();
+        expect(
+            toDirectoryOrganization('a', stored({ visibility: 'unlisted' }))
+        ).toBeNull();
+        expect(toDirectoryOrganization('a', stored({ handle: '' }))).toBeNull();
+    });
+
+    it('marks unclaimed groups, and reads a Timestamp as epoch ms', () => {
+        const entry = toDirectoryOrganization(
+            'a',
+            stored({
+                claimStatus: 'unclaimed',
+                updatedAt: { toMillis: () => 1_700_000_000_000 },
+            })
+        );
+        expect(entry?.unclaimed).toBe(true);
+        expect(entry?.updatedAt).toBe(1_700_000_000_000);
+    });
+
+    it('keeps no undefined values (Firestore rejects them)', () => {
+        const entry = toDirectoryOrganization('a', stored())!;
+        expect(JSON.parse(JSON.stringify(entry))).toEqual(entry);
+    });
+
+    it('puts an organization in the same shard every time', () => {
+        expect(directoryShardOf('seed-oakland')).toBe(
+            directoryShardOf('seed-oakland')
+        );
+        const shards = new Set(
+            Array.from({ length: 200 }, (_, i) => directoryShardOf(`id${i}`))
+        );
+        expect([...shards].sort()).toEqual(
+            Array.from({ length: DIRECTORY_SHARDS }, (_, n) => n)
+        );
+    });
+
+    it('splits into shards and joins back without losing or repeating anyone', () => {
+        const all = Array.from({ length: 50 }, (_, i) =>
+            org(`group-${i}`, { handle: `group-${String(i).padStart(2, '0')}` })
+        );
+        const shards = splitIntoShards(all);
+        expect(shards).toHaveLength(DIRECTORY_SHARDS);
+        const joined = joinShards(shards);
+        expect(joined).toHaveLength(50);
+        expect(new Set(joined.map((o) => o.id)).size).toBe(50);
+        expect(joined.map((o) => o.handle)).toEqual(
+            [...joined.map((o) => o.handle)].sort()
+        );
+    });
+
+    it('filters local, national and international groups in memory', () => {
+        const all = [
+            org('near'),
+            org('far', { at: losAngeles }),
+            org('national-us', { reach: 'national' }),
+            org('world', { reach: 'international' }),
+        ];
+        expect(localWithin(all, sanJose).map((o) => o.id)).toEqual(['near']);
+        expect(localWithin(all, sanJose, 1000).map((o) => o.id)).toEqual([
+            'near',
+            'far',
+        ]);
+        expect(nationalIn(all, 'US').map((o) => o.id)).toEqual(['national-us']);
+        expect(international(all).map((o) => o.id)).toEqual(['world']);
+    });
+
+    it('lists what the sitemap needs', () => {
+        const entry = toDirectoryOrganization('a', stored())!;
+        expect(sitemapEntries([entry])).toEqual([
+            {
+                handle: 'oakland-auto-club',
+                country: 'US',
+                placeId: '5378538',
+                reach: 'local',
+            },
+        ]);
+    });
+});
+
+describe('snapshot size', () => {
+    it('keeps a description to a short excerpt, cut at a word', () => {
+        expect(descriptionExcerpt('Short.')).toBe('Short.');
+        const long = 'word '.repeat(1000);
+        const excerpt = descriptionExcerpt(long);
+        expect(excerpt.length).toBeLessThanOrEqual(300);
+        expect(excerpt.endsWith('…')).toBe(true);
+        expect(excerpt).not.toContain('wor…');
+    });
+
+    it('stores an excerpt, never the 2,000-character bio', () => {
+        const entry = toDirectoryOrganization('a', {
+            name: 'A',
+            handle: 'a',
+            status: 'active',
+            visibility: 'listed',
+            description: 'z '.repeat(1000),
+            location: { label: 'X', country: 'US', lat: 1, lng: 2 },
+            reach: { scope: 'local' },
+        });
+        expect(entry!.description.length).toBeLessThanOrEqual(300);
+        expect(entry!.descriptionCut).toBe(true);
+        const short = toDirectoryOrganization('a', {
+            name: 'A',
+            handle: 'a',
+            status: 'active',
+            visibility: 'listed',
+            description: 'Short.',
+            location: { label: 'X', country: 'US', lat: 1, lng: 2 },
+            reach: { scope: 'local' },
+        });
+        expect(short!.descriptionCut).toBeUndefined();
+    });
+
+    it('flags a shard past the byte limit', () => {
+        const small = splitIntoShards([org('a')]);
+        expect(anyShardOversized(small)).toBe(false);
+        expect(
+            anyShardOversized(
+                small,
+                shardBytes(small[directoryShardOf('a')]) - 1
+            )
+        ).toBe(true);
     });
 });

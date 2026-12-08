@@ -1,7 +1,12 @@
 import { getOrganizationByHandle } from '@/lib/organizations';
 import { handleProblem, normalizeHandle } from '@/lib/organizations/handle';
 
-import { fallbackCard, photoForCard, shareCard } from '../../card';
+import {
+    fallbackCard,
+    photoForCard,
+    shareCard,
+    notFoundCard,
+} from '../../card';
 
 // GET /api/share-cards/organization/{handle}?v=… → the link-preview image for
 // an organization's page (decision #72): its logo or initials, name and
@@ -12,10 +17,10 @@ export async function GET(
     { params }: RouteContext<'/api/share-cards/organization/[handle]'>
 ) {
     const handle = normalizeHandle((await params).handle);
-    if (handleProblem(handle)) return new Response(null, { status: 404 });
+    if (handleProblem(handle)) return notFoundCard();
     try {
         const org = await getOrganizationByHandle(handle);
-        if (!org) return new Response(null, { status: 404 });
+        if (!org) return notFoundCard();
         return await shareCard({
             name: org.name,
             detail: org.location.label,

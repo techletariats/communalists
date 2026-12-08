@@ -2,7 +2,12 @@ import { handleProblem, normalizeHandle } from '@/lib/organizations/handle';
 import { seesDetails } from '@/lib/profiles';
 import { getUidByUsername, getUserProfile } from '@/lib/users';
 
-import { fallbackCard, photoForCard, shareCard } from '../../card';
+import {
+    fallbackCard,
+    photoForCard,
+    shareCard,
+    notFoundCard,
+} from '../../card';
 
 // GET /api/share-cards/person/{username}?v=… → the link-preview image for a
 // profile (decision #72). Apps fetch it signed out, so it shows only what a
@@ -13,12 +18,12 @@ export async function GET(
     { params }: RouteContext<'/api/share-cards/person/[username]'>
 ) {
     const username = normalizeHandle((await params).username);
-    if (handleProblem(username)) return new Response(null, { status: 404 });
+    if (handleProblem(username)) return notFoundCard();
     try {
         const uid = await getUidByUsername(username);
         const person = uid ? await getUserProfile(uid) : null;
         if (!uid || !person?.displayName || person.username !== username)
-            return new Response(null, { status: 404 });
+            return notFoundCard();
         const showPhoto =
             person.photo && seesDetails(person.profile.visibility, 'public');
         return await shareCard({

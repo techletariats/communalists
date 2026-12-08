@@ -17,6 +17,7 @@ import {
     type MakeUnclaimedProblem,
 } from './lifecycle';
 import type { MembershipStatus, OrgRole } from './membership';
+import { syncAfter, syncDirectoryQuietly } from './directory-store';
 
 // Deleting (archiving), restoring, and making an organization unclaimed, in
 // Firestore. Rules: ./lifecycle.ts. Design: features/16 → "Deleting" and
@@ -141,6 +142,7 @@ export async function deleteOrganization(
         return { ok: true, handle: org.handle as string } as const;
     });
     if (!result.ok) return result;
+    await syncDirectoryQuietly(orgId);
     // After the transaction, so a big group doesn't hit the write limit.
     const memberUids = await setMembershipStatuses(orgId, 'archive');
     return { ...result, memberUids };
@@ -235,6 +237,7 @@ export async function restoreOrganization(
         return { ok: true, handle: org.handle as string } as const;
     });
     if (!result.ok) return result;
+    await syncDirectoryQuietly(orgId);
     const memberUids = await setMembershipStatuses(orgId, 'restore');
     return { ...result, memberUids };
 }
@@ -255,47 +258,52 @@ export async function makeOrganizationUnclaimed(
     orgId: string
 ): Promise<MakeUnclaimedResult> {
     const orgRef = organizations().doc(orgId);
-    return db().runTransaction(async (tx) => {
-        logRead('organizations');
-        const orgSnap = await tx.get(orgRef);
-        const org = orgSnap.data();
-        if (!org || org.status !== 'active')
-            return { ok: false, error: 'notFound' } as const;
-        const people = await tx.get(memberships().where('orgId', '==', orgId));
-        logRead('memberships', Math.max(people.size, 1));
-        const mine = people.docs
-            .find((doc) => doc.data().uid === adminUid)
-            ?.data();
-        const problem = makeUnclaimedProblem({
-            platformAdmin,
-            role: mine?.status === 'active' ? (mine.role as OrgRole) : null,
-            unclaimed: org.claimStatus === 'unclaimed',
-            activeMembers: people.docs.filter(
-                (doc) => doc.data().status === 'active'
-            ).length,
-        });
-        if (problem) return { ok: false, error: problem } as const;
+    return syncAfter(
+        orgId,
+        db().runTransaction(async (tx) => {
+            logRead('organizations');
+            const orgSnap = await tx.get(orgRef);
+            const org = orgSnap.data();
+            if (!org || org.status !== 'active')
+                return { ok: false, error: 'notFound' } as const;
+            const people = await tx.get(
+                memberships().where('orgId', '==', orgId)
+            );
+            logRead('memberships', Math.max(people.size, 1));
+            const mine = people.docs
+                .find((doc) => doc.data().uid === adminUid)
+                ?.data();
+            const problem = makeUnclaimedProblem({
+                platformAdmin,
+                role: mine?.status === 'active' ? (mine.role as OrgRole) : null,
+                unclaimed: org.claimStatus === 'unclaimed',
+                activeMembers: people.docs.filter(
+                    (doc) => doc.data().status === 'active'
+                ).length,
+            });
+            if (problem) return { ok: false, error: problem } as const;
 
-        const stamp = FieldValue.serverTimestamp();
-        for (const doc of people.docs) tx.delete(doc.ref);
-        tx.update(orgRef, {
-            claimStatus: 'unclaimed',
-            memberCount: 0,
-            claimedBy: FieldValue.delete(),
-            claimedAt: FieldValue.delete(),
-            updatedAt: stamp,
-        });
-        tx.create(db().collection('adminLog').doc(), {
-            action: 'makeUnclaimed',
-            orgId,
-            orgName: org.name,
-            actorUid: adminUid,
-            createdAt: stamp,
-        });
-        return {
-            ok: true,
-            handle: org.handle as string,
-            removedUids: people.docs.map((doc) => doc.data().uid as string),
-        } as const;
-    });
+            const stamp = FieldValue.serverTimestamp();
+            for (const doc of people.docs) tx.delete(doc.ref);
+            tx.update(orgRef, {
+                claimStatus: 'unclaimed',
+                memberCount: 0,
+                claimedBy: FieldValue.delete(),
+                claimedAt: FieldValue.delete(),
+                updatedAt: stamp,
+            });
+            tx.create(db().collection('adminLog').doc(), {
+                action: 'makeUnclaimed',
+                orgId,
+                orgName: org.name,
+                actorUid: adminUid,
+                createdAt: stamp,
+            });
+            return {
+                ok: true,
+                handle: org.handle as string,
+                removedUids: people.docs.map((doc) => doc.data().uid as string),
+            } as const;
+        })
+    );
 }

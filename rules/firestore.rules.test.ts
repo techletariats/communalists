@@ -55,6 +55,8 @@ const PATHS = [
     'handles/some-handle',
     'claimRequests/org1_someone',
     'adminLog/entry1',
+    // The directory snapshot (decision #84).
+    'meta/directory-0',
     'definitions/mutual-aid',
     // Comments on a word (features/20): the comments, one vote per person
     // per comment, open reports and the per-person rate limit.
@@ -102,6 +104,7 @@ describe.each(clients)('a %s client', (_who, db) => {
     it.each([
         'definitions',
         'organizations',
+        'meta',
         'adminLog',
         'definitions/mutual-aid/comments',
         'organizations/org1/comments',
