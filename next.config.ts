@@ -108,11 +108,13 @@ const nextConfig: NextConfig = {
     async headers() {
         // CDN caching for crawler-heavy public pages (decision #84). Only
         // for requests without a session cookie, so a signed-in visitor's
-        // page (header, join panel…) is never stored, and `Vary: Cookie`
-        // keeps a stored copy from being handed to a signed-in browser.
-        // Each page's own `use cache` data stays the source; this only stops
-        // repeat crawls reaching the server at all. Bad handles are 404s
-        // under the same short lifetime as the org page.
+        // response is never marked shareable. These pages are partially
+        // prerendered: the CDN keeps the static shell, and the parts that
+        // read the session or the URL still render per request, so a
+        // signed-in browser that is handed the cached shell still gets its
+        // own header and panels. What this saves is repeat crawls
+        // reaching the server for the shell; the snapshot (not these
+        // headers) is what keeps those renders off Firestore.
         const signedOut = [{ type: 'cookie' as const, key: SESSION_COOKIE }];
         const shared = (source: string, maxAge: number, swr: number) => ({
             source,
@@ -122,7 +124,6 @@ const nextConfig: NextConfig = {
                     key: 'Cache-Control',
                     value: `public, max-age=0, s-maxage=${maxAge}, stale-while-revalidate=${swr}`,
                 },
-                { key: 'Vary', value: 'Cookie' },
             ],
         });
         return [

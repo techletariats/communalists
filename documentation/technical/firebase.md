@@ -67,7 +67,7 @@ The rebuild keeps the prototype's caching ideas ([PR #60](https://github.com/tec
 
 **Rule:** a public page must never read the `organizations` collection by query to build a list. Read `getDirectory()`.
 
-**CDN caching.** `next.config.ts` sends `Cache-Control: public, s-maxage=…, stale-while-revalidate=…` with `Vary: Cookie` for signed-out requests (no `__session` cookie) on organization pages (5 min), `/find/organizations/**` (10 min) and the dictionary (1 hour), on `/sitemap.xml` (1 day), and from the share-card routes (1 day, stale for a week; their 404s 5 min). Signed-in requests get no shared-cache header. A missed organization handle is cached for minutes only and double-checked fresh only for signed-in visitors.
+**CDN caching.** `next.config.ts` sends `Cache-Control: public, s-maxage=…, stale-while-revalidate=…` for signed-out requests (no `__session` cookie) on organization pages (5 min), `/find/organizations/**` (10 min) and the dictionary (1 hour), on `/sitemap.xml` (1 day), and from the share-card routes (1 day, stale for a week; their 404s 5 min). Signed-in requests get no shared-cache header. The pages are partially prerendered, so the CDN holds the static shell and the session- and URL-dependent parts still render per request (checked on a preview: a request with a cookie got a cache HIT for the shell); the snapshot, not these headers, is what keeps those renders cheap. The headers mostly serve the sitemap and share cards, which are plain responses. A missed organization handle is cached for minutes only and double-checked fresh only for signed-in visitors.
 
 ## Query limits that shaped the code
 
