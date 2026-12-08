@@ -7,6 +7,9 @@ import { logRead } from '@/lib/firebase/read-log';
 
 import {
     DIRECTORY_SHARDS,
+    SHARD_BYTE_LIMIT,
+    anyShardOversized,
+    shardBytes,
     directoryShardOf,
     joinShards,
     splitIntoShards,
@@ -39,11 +42,16 @@ export interface RebuildResult {
     read: number;
     /** Approximate size of each document in bytes (the limit is 1 MiB). */
     bytes: number[];
+    /** Too big to store: nothing was written, and reads scan the collection instead. */
+    oversized: boolean;
+    /** Every entry, for the fallback. */
+    entries: DirectoryOrganization[];
 }
 
 /**
  * Rebuilds the whole snapshot from `organizations`: one read per listed,
- * active organization. Safe to repeat. Replaces every shard.
+ * active organization. Safe to repeat. Replaces every shard, unless one
+ * would pass SHARD_BYTE_LIMIT: then it logs an error and writes nothing.
  */
 export async function rebuildDirectory(): Promise<RebuildResult> {
     const snapshot = await db()
@@ -56,20 +64,30 @@ export async function rebuildDirectory(): Promise<RebuildResult> {
         (doc) => toDirectoryOrganization(doc.id, doc.data()) ?? []
     );
     const shards = splitIntoShards(entries);
+    const bytes = shards.map(shardBytes);
+    const result = {
+        organizations: entries.length,
+        read: snapshot.size,
+        bytes,
+        entries,
+    };
+    if (anyShardOversized(shards)) {
+        console.error(
+            `[directory] snapshot too big (${bytes.join(', ')} bytes, limit ${SHARD_BYTE_LIMIT}); reading organizations directly. Raise DIRECTORY_SHARDS.`
+        );
+        return { ...result, oversized: true };
+    }
     const builtAt = Date.now();
     const batch = db().batch();
     shards.forEach((orgs, n) => batch.set(shardRef(n), { orgs, builtAt }));
     await batch.commit();
-    return {
-        organizations: entries.length,
-        read: snapshot.size,
-        bytes: shards.map((orgs) => JSON.stringify(orgs).length),
-    };
+    return { ...result, oversized: false };
 }
 
 /**
  * Every listed, active organization, fresh from the snapshot (no cache:
- * wrap it in 'use cache'). Builds the snapshot first if it's missing.
+ * wrap it in 'use cache'). Builds the snapshot first if it's missing. If it
+ * can't be stored (too big), falls back to scanning the collection.
  */
 export async function readDirectory(): Promise<DirectoryOrganization[]> {
     const refs = Array.from({ length: DIRECTORY_SHARDS }, (_, n) =>
@@ -79,8 +97,8 @@ export async function readDirectory(): Promise<DirectoryOrganization[]> {
     const docs = await db().getAll(...refs);
     const built = docs.every((doc) => doc.exists && doc.data()?.builtAt);
     if (!built) {
-        await rebuildDirectory();
-        return readDirectory();
+        // Oversized: nothing was stored, so this read is the scan itself.
+        return joinShards(splitIntoShards((await rebuildDirectory()).entries));
     }
     return joinShards(docs.map((doc) => (doc.data()?.orgs ?? {}) as Shard));
 }
@@ -107,6 +125,21 @@ export async function syncDirectoryEntry(orgId: string): Promise<void> {
             : null;
         // Only this organization's field: a concurrent change to another
         // entry in the same shard isn't overwritten.
+        if (entry) {
+            const orgs = {
+                ...((shardSnap.data()?.orgs ?? {}) as Shard),
+                [orgId]: entry,
+            };
+            if (shardBytes(orgs) > SHARD_BYTE_LIMIT) {
+                // Too big to store: mark the snapshot unbuilt, so reads
+                // fall back to the collection until DIRECTORY_SHARDS is raised.
+                console.error(
+                    `[directory] shard ${directoryShardOf(orgId)} would pass ${SHARD_BYTE_LIMIT} bytes; falling back to reading organizations directly.`
+                );
+                tx.update(ref, { builtAt: FieldValue.delete() });
+                return;
+            }
+        }
         tx.set(
             ref,
             { orgs: { [orgId]: entry ?? FieldValue.delete() } },

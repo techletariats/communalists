@@ -305,6 +305,34 @@ export function nearbyOrganizations(
 // of the whole collection. Pure helpers here; reads and writes in
 // ./directory-store.ts.
 
+/** Cards cut the description at four lines, so the snapshot keeps this much of it. The full text is on the organization's page. */
+export const DESCRIPTION_EXCERPT_CHARS = 300;
+
+/** A snapshot document is never written past this many bytes (Firestore's limit is 1 MiB). */
+export const SHARD_BYTE_LIMIT = 900_000;
+
+/** The description cut at a word to at most `max` characters, with an ellipsis when cut. */
+export function descriptionExcerpt(
+    text: string,
+    max: number = DESCRIPTION_EXCERPT_CHARS
+): string {
+    const clean = text.trim();
+    if (clean.length <= max) return clean;
+    const cut = clean.slice(0, max - 1);
+    const space = cut.lastIndexOf(' ');
+    return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** The serialized size of one snapshot document's entries, in bytes (UTF-8). */
+export const shardBytes = (orgs: Record<string, DirectoryOrganization>) =>
+    new TextEncoder().encode(JSON.stringify(orgs)).length;
+
+/** Whether any shard is too big to store. */
+export const anyShardOversized = (
+    shards: Record<string, DirectoryOrganization>[],
+    limit: number = SHARD_BYTE_LIMIT
+) => shards.some((orgs) => shardBytes(orgs) > limit);
+
 /** How many `meta/directory-N` documents the snapshot is split into (1 MiB limit each). */
 export const DIRECTORY_SHARDS = 4;
 
@@ -336,7 +364,7 @@ export function toDirectoryOrganization(
         name: data.name,
         handle: data.handle,
         focusAreas: data.focusAreas ?? [],
-        description: data.description ?? '',
+        description: descriptionExcerpt(data.description ?? ''),
         location: {
             label: data.location.label,
             country: data.location.country,

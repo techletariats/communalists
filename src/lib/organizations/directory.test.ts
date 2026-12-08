@@ -8,6 +8,9 @@ import {
     focusAreaHref,
     homeSearchHref,
     DIRECTORY_SHARDS,
+    anyShardOversized,
+    descriptionExcerpt,
+    shardBytes,
     directoryShardOf,
     international,
     joinShards,
@@ -457,5 +460,40 @@ describe('the directory snapshot', () => {
                 reach: 'local',
             },
         ]);
+    });
+});
+
+describe('snapshot size', () => {
+    it('keeps a description to a short excerpt, cut at a word', () => {
+        expect(descriptionExcerpt('Short.')).toBe('Short.');
+        const long = 'word '.repeat(1000);
+        const excerpt = descriptionExcerpt(long);
+        expect(excerpt.length).toBeLessThanOrEqual(300);
+        expect(excerpt.endsWith('…')).toBe(true);
+        expect(excerpt).not.toContain('wor…');
+    });
+
+    it('stores an excerpt, never the 2,000-character bio', () => {
+        const entry = toDirectoryOrganization('a', {
+            name: 'A',
+            handle: 'a',
+            status: 'active',
+            visibility: 'listed',
+            description: 'z '.repeat(1000),
+            location: { label: 'X', country: 'US', lat: 1, lng: 2 },
+            reach: { scope: 'local' },
+        });
+        expect(entry!.description.length).toBeLessThanOrEqual(300);
+    });
+
+    it('flags a shard past the byte limit', () => {
+        const small = splitIntoShards([org('a')]);
+        expect(anyShardOversized(small)).toBe(false);
+        expect(
+            anyShardOversized(
+                small,
+                shardBytes(small[directoryShardOf('a')]) - 1
+            )
+        ).toBe(true);
     });
 });

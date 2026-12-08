@@ -56,6 +56,15 @@ const fakeDb = {
     runTransaction: async (fn: (tx: unknown) => Promise<void>): Promise<void> =>
         fn({
             get: async (r: { path: string }) => snap(r.path),
+            update: (r: { path: string }, data: Doc) => {
+                const current = (store.get(r.path) ?? {}) as Doc;
+                const next = { ...current };
+                for (const [k, v] of Object.entries(data))
+                    if (v && (v as { _delete?: boolean })._delete)
+                        delete next[k];
+                    else next[k] = v;
+                store.set(r.path, next);
+            },
             set: (
                 r: { path: string; id: string },
                 data: Doc,
@@ -157,5 +166,38 @@ describe('syncDirectoryEntry', () => {
         store.delete('organizations/a');
         await syncDirectoryEntry('a');
         expect(await readDirectory()).toEqual([]);
+    });
+});
+
+describe('the size guard', () => {
+    it('logs an error and reads the collection when a shard would pass the limit', async () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // 100 groups with 40 KB names: about 1 MB per shard.
+        for (let i = 0; i < 100; i++)
+            store.set(
+                `organizations/o${i}`,
+                organization(`o${i}`, { name: 'x'.repeat(40_000) })
+            );
+        const all = await readDirectory();
+        expect(all).toHaveLength(100); // still answered, from the collection
+        expect(error).toHaveBeenCalled();
+        for (let n = 0; n < DIRECTORY_SHARDS; n++)
+            expect(store.has(`meta/directory-${n}`)).toBe(false);
+        error.mockRestore();
+    });
+
+    it('marks the snapshot unbuilt when a sync would pass the limit', async () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await readDirectory(); // builds an empty snapshot
+        store.set(
+            'organizations/big',
+            organization('big', { name: 'x'.repeat(950_000) })
+        );
+        await syncDirectoryEntry('big');
+        expect(error).toHaveBeenCalled();
+        expect(
+            store.get(`meta/directory-${directoryShardOf('big')}`)?.builtAt
+        ).toBeUndefined();
+        error.mockRestore();
     });
 });

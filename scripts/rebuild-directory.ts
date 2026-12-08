@@ -16,4 +16,8 @@ console.log(
 console.log(
     `Document sizes in bytes (limit 1048576): ${result.bytes.join(', ')}`
 );
+if (result.oversized) {
+    console.error('Too big to store: nothing written. Raise DIRECTORY_SHARDS.');
+    process.exit(1);
+}
 process.exit(0);
