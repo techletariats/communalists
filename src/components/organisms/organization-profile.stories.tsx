@@ -90,3 +90,11 @@ export const FullContact: Story = {
 };
 
 export const WithLogo: Story = { args: { photo: SAMPLE_LOGO } };
+/** Read in Spanish, with the group's own Spanish description (marked `lang="es"`, decision #85). */
+export const DescriptionInVisitorsLanguage: Story = {
+    args: {
+        description:
+            'Vecinos ayudando a vecinos en South Bay: compras semanales, un refrigerador comunitario y ayuda para encontrar vivienda.',
+        descriptionLang: 'es',
+    },
+};

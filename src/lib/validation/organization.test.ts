@@ -174,4 +174,16 @@ describe('organizationSchema', () => {
             languages: 'languagesRequired',
         });
     });
+
+    it("keeps the group's versions for each language, dropping empty ones", () => {
+        expect(organizationSchema.parse(valid).descriptions).toEqual({});
+        const org = organizationSchema.parse({
+            ...valid,
+            descriptions: { en: '', es: ' Vecinos ayudando. ', vi: '', zh: '' },
+        });
+        expect(org.descriptions).toEqual({ es: 'Vecinos ayudando.' });
+        expect(
+            errorsFor({ ...valid, descriptions: { vi: 'a'.repeat(2001) } })
+        ).toEqual({ descriptions: 'tooLong' });
+    });
 });

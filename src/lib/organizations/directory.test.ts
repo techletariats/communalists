@@ -14,6 +14,7 @@ import {
     directoryShardOf,
     international,
     joinShards,
+    localizedListing,
     localWithin,
     nationalIn,
     nearbyOrganizations,
@@ -497,6 +498,60 @@ describe('snapshot size', () => {
         expect(short!.descriptionCut).toBeUndefined();
     });
 
+    it("stores excerpts of the group's versions for each language", () => {
+        const entry = toDirectoryOrganization('a', {
+            name: 'A',
+            handle: 'a',
+            status: 'active',
+            visibility: 'listed',
+            description: 'Free car repair.',
+            descriptions: { es: 'Reparación gratis.', vi: 'z '.repeat(1000) },
+            location: { label: 'X', country: 'US', lat: 1, lng: 2 },
+            reach: { scope: 'local' },
+        })!;
+        expect(entry.descriptions?.es).toEqual({ text: 'Reparación gratis.' });
+        expect(entry.descriptions?.vi?.cut).toBe(true);
+        expect(entry.descriptions?.vi?.text.length).toBeLessThanOrEqual(300);
+        expect(entry.descriptions?.zh).toBeUndefined();
+        const none = toDirectoryOrganization('b', {
+            name: 'B',
+            handle: 'b',
+            status: 'active',
+            visibility: 'listed',
+            description: 'Short.',
+            descriptions: { es: '  ' },
+            location: { label: 'X', country: 'US', lat: 1, lng: 2 },
+            reach: { scope: 'local' },
+        })!;
+        expect(none.descriptions).toBeUndefined();
+    });
+});
+
+describe('localizedListing', () => {
+    const entry = org('a', {
+        description: 'z '.repeat(150).trim(),
+        descriptionCut: true,
+        descriptions: { es: { text: 'Reparación gratis.' } },
+    });
+
+    it("shows the group's version for the page's language", () => {
+        const listing = localizedListing(entry, 'es');
+        expect(listing.description).toBe('Reparación gratis.');
+        expect(listing.descriptionLang).toBe('es');
+        expect(listing.descriptionCut).toBeUndefined();
+        expect(listing.descriptions).toBeUndefined();
+    });
+
+    it('keeps the main description when there is no version', () => {
+        const listing = localizedListing(entry, 'vi');
+        expect(listing.description).toBe(entry.description);
+        expect(listing.descriptionCut).toBe(true);
+        expect(listing.descriptionLang).toBeUndefined();
+        expect(listing.descriptions).toBeUndefined();
+    });
+});
+
+describe('snapshot shards', () => {
     it('flags a shard past the byte limit', () => {
         const small = splitIntoShards([org('a')]);
         expect(anyShardOversized(small)).toBe(false);

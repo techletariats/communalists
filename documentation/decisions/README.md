@@ -30,6 +30,7 @@ File names are `NNN-what-it-is-about.md`: a three-digit number (so `ls` lists th
 
 | #                                                                                       | Decision                                                                                           | Date       |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- |
+| [085](085-organization-description-in-each-language.md)                                 | An organization can write its description in each language                                         | 2026-12-12 |
 | [084](084-directory-snapshot-and-cdn-caching-for-public-pages.md)                       | One directory snapshot, and CDN caching for crawler-heavy public pages                             | 2026-12-08 |
 | [083](083-root-goes-to-english-noindex-api-x-default-english.md)                        | The address with no language goes to English; keep `/api/` out of the index                        | 2026-12-07 |
 | [082](082-send-each-page-only-the-translations-it-uses-and-block-gptbot.md)             | Send each page only the translations it uses; keep GPTBot and crawlers off forms                   | 2026-12-04 |

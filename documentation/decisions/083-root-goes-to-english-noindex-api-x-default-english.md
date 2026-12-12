@@ -10,4 +10,4 @@
 
 **Alternatives:** `Disallow` share cards in `robots.txt` (breaks Twitterbot and Slackbot previews).
 
-**Consequences:** A first-time Spanish, Vietnamese or Chinese visitor at `/` now sees English until they switch. Per-language organization bios and what untranslated organization pages should do for search are still open.
+**Consequences:** A first-time Spanish, Vietnamese or Chinese visitor at `/` now sees English until they switch. Per-language organization bios came in [decision #85](085-organization-description-in-each-language.md); what untranslated organization pages should do for search is still open.

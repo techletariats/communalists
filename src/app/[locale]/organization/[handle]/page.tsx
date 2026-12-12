@@ -36,6 +36,7 @@ import {
     NEARBY_RADIUS_MILES,
     nearbyOrganizations,
 } from '@/lib/organizations/directory';
+import { descriptionFor } from '@/lib/organizations/descriptions';
 import { handleProblem } from '@/lib/organizations/handle';
 import { getPlace } from '@/lib/places';
 import { isSupportedCountry } from '@/lib/places/types';
@@ -91,14 +92,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
             ),
         };
     const t = await getTranslations('Organizations');
+    // The group's own version for this language, when it wrote one (decision #85).
+    const about = descriptionFor(org, await getLocale());
     const names = { name: org.name, place: org.location.label };
     const areas = org.focusAreas.map((area) => t(`focusAreas.${area}`));
     const metadata = await pageMetadata({
         path: organizationPath(org.handle),
         // The name stays as the group wrote it; never re-capitalized.
         title: t('metaTitle', names),
-        description: org.description.trim()
-            ? snippet(org.description)
+        description: about.text.trim()
+            ? snippet(about.text)
             : t('metaDescription', names),
         keywords: keywordList(
             [org.name],
@@ -124,7 +127,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /** What search engines read about a listed group (technical/seo.md). */
-function organizationJsonLd(org: Organization, url: string) {
+function organizationJsonLd(
+    org: Organization,
+    url: string,
+    description: string
+) {
     const sameAs = [
         ...(org.website ? [org.website] : []),
         ...org.socials.map(({ platform, handle }) =>
@@ -136,8 +143,8 @@ function organizationJsonLd(org: Organization, url: string) {
         '@type': 'Organization',
         name: org.name,
         url,
-        ...(org.description.trim()
-            ? { description: snippet(org.description, 500) }
+        ...(description.trim()
+            ? { description: snippet(description, 500) }
             : {}),
         ...(org.foundedYear ? { foundingDate: String(org.foundedYear) } : {}),
         // The general area only, as on the page's header.
@@ -177,11 +184,14 @@ async function OrganizationContainer({ params }: Pick<Props, 'params'>) {
         });
     }
 
+    const locale = await getLocale();
+    const about = descriptionFor(org, locale);
     const profile = {
         name: org.name,
         handle: org.handle,
         focusAreas: org.focusAreas,
-        description: org.description,
+        description: about.text,
+        descriptionLang: about.lang,
         place: org.location.label,
         reach: org.reach,
         languages: org.languages,
@@ -226,7 +236,6 @@ async function OrganizationContainer({ params }: Pick<Props, 'params'>) {
         />
     ) : null;
 
-    const locale = await getLocale();
     const view = (
         <>
             <TrackEvent event="org-view" data={{ org: org.handle }} />
@@ -234,7 +243,8 @@ async function OrganizationContainer({ params }: Pick<Props, 'params'>) {
                 <JsonLd
                     data={organizationJsonLd(
                         org,
-                        `${getSiteUrl()}/${locale}${organizationPath(org.handle)}`
+                        `${getSiteUrl()}/${locale}${organizationPath(org.handle)}`,
+                        about.text
                     )}
                 />
             )}

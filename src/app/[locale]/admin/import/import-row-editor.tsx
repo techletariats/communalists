@@ -125,6 +125,7 @@ export function ImportRowEditor({
     return (
         <CreateOrganizationForm
             mode="edit"
+            localizedDescriptions={false}
             state={state}
             formAction={formAction}
             pending={pending}

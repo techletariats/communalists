@@ -158,6 +158,7 @@ function Section({
                                 unclaimed={org.unclaimed}
                                 description={org.description}
                                 descriptionCut={org.descriptionCut}
+                                descriptionLang={org.descriptionLang}
                                 languages={org.languages}
                                 servesWithin={
                                     org.reach === 'local' && org.radiusMiles

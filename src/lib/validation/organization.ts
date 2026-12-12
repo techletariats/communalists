@@ -15,6 +15,10 @@ import {
     VISIBILITIES,
     type FocusArea,
 } from '@/lib/organizations/options';
+import {
+    DESCRIPTION_LOCALES,
+    localizedDescriptionsOf,
+} from '@/lib/organizations/descriptions';
 import { isSupportedCountry } from '@/lib/places/types';
 import { normalizePhone } from '@/lib/phone';
 import { socialFormValues, socialLinksSchema } from '@/lib/validation/socials';
@@ -104,6 +108,17 @@ export const organizationSchema = z
                 error: 'focusAreasTooMany',
             }),
         description: optionalText,
+        // Optional versions for each UI language, written by the group
+        // (decision #85). Empty ones are dropped.
+        descriptions: z
+            .object({
+                en: optionalText.optional(),
+                es: optionalText.optional(),
+                vi: optionalText.optional(),
+                zh: optionalText.optional(),
+            })
+            .optional()
+            .transform(localizedDescriptionsOf),
         // Optional: the year the group started, shown as "Since 1983".
         foundedYear: z
             .string()
@@ -198,6 +213,7 @@ export interface CreateOrganizationState {
         handle: string;
         focusAreas: string[];
         description: string;
+        descriptions: Partial<Record<string, string>>;
         reach: string;
         radiusMiles: string;
         streetAddress: string;
@@ -226,6 +242,12 @@ export function organizationFormValues(formData: FormData) {
         handle: text('handle'),
         focusAreas: formData.getAll('focusAreas').map(String),
         description: text('description'),
+        descriptions: Object.fromEntries(
+            DESCRIPTION_LOCALES.map((locale) => [
+                locale,
+                text(`descriptions.${locale}`),
+            ])
+        ),
         country: text('country'),
         placeId: text('placeId'),
         streetAddress: text('streetAddress'),
