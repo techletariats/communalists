@@ -15,6 +15,7 @@ import {
     DESCRIPTION_LOCALES,
     localizedDescriptionsOf,
     type DescriptionLocale,
+    searchableLocales,
 } from './descriptions';
 import {
     OFFERED_FOCUS_AREAS,
@@ -501,6 +502,8 @@ export interface SitemapOrganization {
     placeId: string;
     reach: ReachScope;
     updatedAt?: number;
+    /** The page's languages that search engines should list (decision #86). */
+    locales: DescriptionLocale[];
 }
 
 export const sitemapEntries = (
@@ -511,5 +514,6 @@ export const sitemapEntries = (
         country: org.location.country ?? '',
         placeId: org.location.placeId ?? '',
         reach: org.reach,
+        locales: searchableLocales(org.descriptions),
         ...(org.updatedAt ? { updatedAt: org.updatedAt } : {}),
     }));

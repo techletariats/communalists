@@ -12,6 +12,6 @@
 - The directory snapshot stores a 300-character excerpt of each written version, like the main description (decision #84). The find page strips the other languages before sending results to the browser.
 - An edit that changes a version is logged as "the description in other languages".
 
-**Alternatives:** Machine-translating every description (changes what groups said without their review, and turns the product rule around); one description field per language with English required (most groups write one language, and many don't write English); hiding untranslated language pages from search (a separate question, still waiting on Jade; this change doesn't depend on it).
+**Alternatives:** Machine-translating every description (changes what groups said without their review, and turns the product rule around); one description field per language with English required (most groups write one language, and many don't write English); hiding untranslated language pages from search (a separate question, answered yes the same day: [decision #86](086-hide-organization-pages-in-unwritten-languages-from-search.md)).
 
-**Consequences:** Pages only stop looking like duplicates once groups write versions, so this helps over time rather than at once. `describedLocales` lists which languages a group wrote, ready for the hide-untranslated-pages decision if Jade says yes. Docs updated: features/16-organizations.md, technical/data-model.md, technical/seo.md.
+**Consequences:** Pages only stop looking like duplicates once groups write versions, so this helps over time rather than at once. Pages in languages a group hasn't written for are hidden from search (decision #86). Docs updated: features/16-organizations.md, technical/data-model.md, technical/seo.md.

@@ -23,11 +23,15 @@ const withLocale = (locale: string, path: string) =>
  * A page's canonical URL and its other languages (hreflang). `x-default` is
  * the English page (decision #83), because the address with no locale
  * redirects.  Relative URLs; metadataBase or the caller makes them absolute.
+ * `locales` leaves out languages search engines shouldn't list (decision #86).
  */
-export function localizedAlternates(path: string, locale: Locale) {
+export function localizedAlternates(
+    path: string,
+    locale: Locale,
+    locales: readonly Locale[] = routing.locales
+) {
     const languages: Record<string, string> = {};
-    for (const other of routing.locales)
-        languages[other] = withLocale(other, path);
+    for (const other of locales) languages[other] = withLocale(other, path);
     languages['x-default'] = withLocale(routing.defaultLocale, path);
     return { canonical: withLocale(locale, path), languages };
 }
@@ -72,7 +76,7 @@ export function keywordList(
 export const jsonLdString = (data: object) =>
     JSON.stringify(data).replace(/</g, '\\u003c');
 
-/** One sitemap address in every language, each listing the others. */
+/** One sitemap address in every listed language, each naming the others. */
 export interface LocalizedSitemapEntry {
     url: string;
     lastModified?: Date;
@@ -82,16 +86,21 @@ export interface LocalizedSitemapEntry {
 export function localizedSitemapEntries(
     siteUrl: string,
     path: string,
-    lastModified?: number
+    lastModified?: number,
+    locales: readonly Locale[] = routing.locales
 ): LocalizedSitemapEntry[] {
-    const { languages } = localizedAlternates(path, routing.defaultLocale);
+    const { languages } = localizedAlternates(
+        path,
+        routing.defaultLocale,
+        locales
+    );
     const absolute = Object.fromEntries(
         Object.entries(languages).map(([lang, href]) => [
             lang,
             `${siteUrl}${href}`,
         ])
     );
-    return routing.locales.map((locale) => ({
+    return locales.map((locale) => ({
         url: absolute[locale],
         ...(lastModified ? { lastModified: new Date(lastModified) } : {}),
         alternates: { languages: absolute },

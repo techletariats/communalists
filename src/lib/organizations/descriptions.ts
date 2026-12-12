@@ -55,3 +55,15 @@ export const describedLocales = (
     descriptions: LocalizedDescriptions | undefined
 ): DescriptionLocale[] =>
     DESCRIPTION_LOCALES.filter((locale) => !!descriptions?.[locale]);
+
+/**
+ * The languages of an organization's page that search engines should list
+ * (decision #86): English, plus each language the group wrote a version for.
+ * The others repeat the main description, which Google reads as duplicates.
+ */
+export const searchableLocales = (
+    descriptions: Partial<Record<DescriptionLocale, unknown>> | undefined
+): DescriptionLocale[] =>
+    DESCRIPTION_LOCALES.filter(
+        (locale) => locale === 'en' || !!descriptions?.[locale]
+    );

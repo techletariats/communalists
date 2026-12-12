@@ -459,8 +459,16 @@ describe('the directory snapshot', () => {
                 country: 'US',
                 placeId: '5378538',
                 reach: 'local',
+                locales: ['en'],
             },
         ]);
+    });
+
+    it('lists the languages the group wrote a description for', () => {
+        const [entry] = sitemapEntries([
+            org('a', { descriptions: { es: { text: 'Hola' } } }),
+        ]);
+        expect(entry.locales).toEqual(['en', 'es']);
     });
 });
 

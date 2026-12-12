@@ -4,6 +4,7 @@ import {
     describedLocales,
     descriptionFor,
     localizedDescriptionsOf,
+    searchableLocales,
 } from './descriptions';
 
 describe('localizedDescriptionsOf', () => {
@@ -52,5 +53,16 @@ describe('describedLocales', () => {
     it('lists the languages with a version', () => {
         expect(describedLocales({ zh: 'a', en: 'b' })).toEqual(['en', 'zh']);
         expect(describedLocales(undefined)).toEqual([]);
+    });
+});
+
+describe('searchableLocales', () => {
+    it.each([
+        ['nothing written', undefined, ['en']],
+        ['Spanish written', { es: 'Hola' }, ['en', 'es']],
+        ['only Chinese written', { zh: '你好' }, ['en', 'zh']],
+        ['an empty version', { vi: '' }, ['en']],
+    ])('always keeps English: %s', (_, descriptions, expected) => {
+        expect(searchableLocales(descriptions)).toEqual(expected);
     });
 });

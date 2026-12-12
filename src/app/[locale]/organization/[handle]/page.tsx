@@ -36,7 +36,10 @@ import {
     NEARBY_RADIUS_MILES,
     nearbyOrganizations,
 } from '@/lib/organizations/directory';
-import { descriptionFor } from '@/lib/organizations/descriptions';
+import {
+    descriptionFor,
+    searchableLocales,
+} from '@/lib/organizations/descriptions';
 import { handleProblem } from '@/lib/organizations/handle';
 import { getPlace } from '@/lib/places';
 import { isSupportedCountry } from '@/lib/places/types';
@@ -93,7 +96,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         };
     const t = await getTranslations('Organizations');
     // The group's own version for this language, when it wrote one (decision #85).
-    const about = descriptionFor(org, await getLocale());
+    const locale = (await getLocale()) as Locale;
+    const about = descriptionFor(org, locale);
+    const searchLocales = searchableLocales(org.descriptions);
     const names = { name: org.name, place: org.location.label };
     const areas = org.focusAreas.map((area) => t(`focusAreas.${area}`));
     const metadata = await pageMetadata({
@@ -118,12 +123,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
             ),
             alt: t('cardAlt', names),
         },
+        searchLocales,
     });
     // Unlisted groups don't want to be found, and archived ones are gone:
     // keep both out of search engines.
-    return org.visibility === 'unlisted' || org.status === 'archived'
-        ? { ...metadata, robots: { index: false, follow: false } }
-        : metadata;
+    if (org.visibility === 'unlisted' || org.status === 'archived')
+        return { ...metadata, robots: { index: false, follow: false } };
+    // A language the group hasn't written for repeats the main description.
+    // People can open it, but search engines skip it (decision #86).
+    return searchLocales.includes(locale)
+        ? metadata
+        : { ...metadata, robots: { index: false, follow: true } };
 }
 
 /** What search engines read about a listed group (technical/seo.md). */

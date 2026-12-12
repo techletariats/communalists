@@ -61,6 +61,8 @@ interface PageMetadataInput {
      * decision #72), 1200×630, with alt text in the page's language.
      */
     image?: { url: string; alt: string };
+    /** Languages search engines should list, when not all four (decision #86). */
+    searchLocales?: readonly Locale[];
 }
 
 export async function pageMetadata({
@@ -71,6 +73,7 @@ export async function pageMetadata({
     absoluteTitle,
     type = 'website',
     image,
+    searchLocales,
 }: PageMetadataInput): Promise<Metadata> {
     const locale = (await getLocale()) as Locale;
     const t = await getTranslations('Metadata');
@@ -78,7 +81,7 @@ export async function pageMetadata({
     const images = image
         ? [{ ...image, ...SHARE_CARD_SIZE }]
         : social.openGraph.images;
-    const alternates = localizedAlternates(path, locale);
+    const alternates = localizedAlternates(path, locale, searchLocales);
     return {
         title: absoluteTitle ? { absolute: title } : title,
         description,
