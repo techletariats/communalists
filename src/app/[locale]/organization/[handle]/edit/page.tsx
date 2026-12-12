@@ -127,6 +127,7 @@ async function EditServerContainer({ params }: Pick<Props, 'params'>) {
                         socials: org.socials,
                         values: {
                             description: org.description,
+                            descriptions: org.descriptions,
                             radiusMiles: String(org.reach.radiusMiles ?? 25),
                             languages: org.languages,
                             website: org.website ?? '',

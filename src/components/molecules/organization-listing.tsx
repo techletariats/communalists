@@ -32,6 +32,8 @@ export interface OrganizationListingProps extends Omit<
     description: string;
     /** The description is an excerpt: "Read more" opens the organization's page instead of expanding. */
     descriptionCut?: boolean;
+    /** The description's language, when the group wrote it for this UI language (decision #85). */
+    descriptionLang?: string;
     languages: OrgLanguage[];
     memberCount: number;
     /** A local group's area: "Within 10 mi of San Jose, California". */
@@ -64,6 +66,7 @@ const chipClass =
 export function OrganizationListing({
     description,
     descriptionCut = false,
+    descriptionLang,
     languages,
     memberCount,
     servesWithin,
@@ -195,6 +198,7 @@ export function OrganizationListing({
                     <p
                         ref={descriptionRef}
                         id={descriptionId}
+                        lang={description ? descriptionLang : undefined}
                         onClick={
                             clamped && !fullDescription && !descriptionCut
                                 ? expandFromText

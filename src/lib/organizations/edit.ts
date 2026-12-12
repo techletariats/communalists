@@ -7,6 +7,7 @@ export const ORG_EDIT_FIELDS = [
     'handle',
     'focusAreas',
     'description',
+    'descriptions',
     'foundedYear',
     'location',
     'streetAddress',

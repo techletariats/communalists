@@ -54,6 +54,10 @@ import {
     type Visibility,
 } from './options';
 import { socialLinksOf, type SocialLink } from '@/lib/socials';
+import {
+    localizedDescriptionsOf,
+    type LocalizedDescriptions,
+} from './descriptions';
 
 // Organizations in Firestore (design: documentation/features/16-organizations.md).
 //
@@ -74,6 +78,8 @@ export interface Organization {
     handle: string;
     focusAreas: FocusArea[];
     description: string;
+    /** The group's own versions for each UI language (decision #85); see descriptionFor. */
+    descriptions: LocalizedDescriptions;
     location: GeneralArea;
     reach: { scope: ReachScope; radiusKm?: number; radiusMiles?: number };
     languages: OrgLanguage[];
@@ -159,6 +165,7 @@ function toOrganization(
         handle: data.handle,
         focusAreas: data.focusAreas ?? [],
         description: data.description ?? '',
+        descriptions: localizedDescriptionsOf(data.descriptions),
         location: data.location,
         reach: data.reach,
         languages: data.languages ?? [],
@@ -329,6 +336,9 @@ function newOrganizationFields(
         handle: input.handle,
         focusAreas: input.focusAreas,
         description: input.description,
+        ...(Object.keys(input.descriptions).length
+            ? { descriptions: input.descriptions }
+            : {}),
         location,
         reach: reachOf(input),
         languages: input.languages,
@@ -1040,6 +1050,9 @@ export async function updateOrganization(
             handle: input.handle,
             focusAreas: input.focusAreas,
             description: input.description,
+            descriptions: Object.keys(input.descriptions).length
+                ? input.descriptions
+                : FieldValue.delete(),
             location,
             reach,
             languages: input.languages,

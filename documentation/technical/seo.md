@@ -67,7 +67,7 @@ Most buckets are intended. Every sitemap address (checked: 4,056 URLs, a sample 
 - **Alternate page with proper canonical, Duplicate without user-selected canonical, Excluded by noindex**: mostly `?next=` variants of `/sign-in` and `/sign-up` (every page links to them with its own address), `?radius=` and other filter or tracking variants, and missing-word, organization and city pages that answer 200 with `noindex` (decision #69). Intended.
 - **Page with redirect**: the `x-default` hreflang address (no locale) redirects by design (307), as do trailing slashes and old `/org`, `/define` paths. Google allows an `x-default` that redirects.
 - **Blocked by robots.txt**: the forms disallowed on 2026-12-04. Intended.
-- **Crawled, currently not indexed**: thin pages (imported organizations with only a generic description, single-organization cities). Improves with content, not code.
+- **Crawled, currently not indexed**: thin pages (imported organizations with only a generic description, single-organization cities). Improves with content, not code. On 2026-12-08 about 110 of them were organization pages in `es`, `vi` and `zh` showing the English description, which Google reads as duplicates. Groups can now write a description for each language, used for the page, its meta description and its structured data ([decision #85](../decisions/085-organization-description-in-each-language.md)).
 
 ## Checking
 

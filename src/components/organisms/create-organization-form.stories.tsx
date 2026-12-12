@@ -141,3 +141,28 @@ export const EditHandleCooldown: Story = {
         handleLockedReason: 'You can change the handle again on Dec 20, 2026.',
     },
 };
+/** The group wrote its description in Spanish and Vietnamese too: the languages section starts open (decision #85). */
+export const EditWithOtherLanguages: Story = {
+    args: {
+        ...editing,
+        state: {
+            values: {
+                ...editing.state.values,
+                descriptions: {
+                    es: 'Vecinos ayudando a vecinos en South Bay: compras semanales, un refrigerador comunitario y ayuda para encontrar vivienda.',
+                    vi: 'Hàng xóm giúp hàng xóm khắp South Bay: đi chợ hằng tuần, tủ lạnh cộng đồng và giúp tìm nhà ở.',
+                },
+            },
+        },
+    },
+};
+/** A version for one language is too long. */
+export const OtherLanguageTooLong: Story = {
+    args: {
+        ...editing,
+        state: {
+            values: editing.state.values,
+            fieldErrors: { descriptions: 'tooLong' },
+        },
+    },
+};
