@@ -23,6 +23,19 @@ describe('localizedAlternates', () => {
         });
     });
 
+    it('links only the languages it is given', () => {
+        expect(
+            localizedAlternates('/organization/sbma', 'vi', ['en', 'es'])
+        ).toEqual({
+            canonical: '/vi/organization/sbma',
+            languages: {
+                en: '/en/organization/sbma',
+                es: '/es/organization/sbma',
+                'x-default': '/en/organization/sbma',
+            },
+        });
+    });
+
     it('handles the home page without a trailing slash', () => {
         const { canonical, languages } = localizedAlternates('/', 'en');
         expect(canonical).toBe('/en');
@@ -95,5 +108,23 @@ describe('localizedSitemapEntries', () => {
         expect(entries[2].lastModified?.toISOString()).toBe(
             '2026-11-01T00:00:00.000Z'
         );
+    });
+
+    it('leaves out languages that are not listed', () => {
+        const entries = localizedSitemapEntries(
+            'https://communalists.com',
+            '/organization/sbma',
+            undefined,
+            ['en', 'es']
+        );
+        expect(entries.map((e) => e.url)).toEqual([
+            'https://communalists.com/en/organization/sbma',
+            'https://communalists.com/es/organization/sbma',
+        ]);
+        expect(Object.keys(entries[0].alternates.languages)).toEqual([
+            'en',
+            'es',
+            'x-default',
+        ]);
     });
 });
