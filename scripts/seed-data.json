@@ -235,6 +235,9 @@
             "handle": "oakland-auto-club",
             "focusAreas": ["transportation", "hobbies"],
             "description": "Free basic car repair on Saturdays, and rides to appointments for people without a car.",
+            "descriptions": {
+                "es": "Reparación básica de autos gratis los sábados, y viajes a citas para personas sin auto."
+            },
             "placeId": "5378538",
             "reach": {
                 "scope": "local",

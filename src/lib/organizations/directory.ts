@@ -12,6 +12,11 @@ import { isSupportedCountry, type CountryCode } from '../places/types';
 import { socialLinksOf, type SocialLink } from '../socials';
 
 import {
+    DESCRIPTION_LOCALES,
+    localizedDescriptionsOf,
+    type DescriptionLocale,
+} from './descriptions';
+import {
     OFFERED_FOCUS_AREAS,
     ORG_LANGUAGES,
     RADIUS_MILES,
@@ -31,6 +36,12 @@ export interface DirectoryOrganization {
     description: string;
     /** The description is only an excerpt: the full text is on the organization's page. */
     descriptionCut?: boolean;
+    /** Excerpts of the group's versions for each UI language, only those written (decision #85). */
+    descriptions?: Partial<
+        Record<DescriptionLocale, { text: string; cut?: boolean }>
+    >;
+    /** Set by localizedListing when `description` is the group's version for the page's language. */
+    descriptionLang?: DescriptionLocale;
     location: {
         label: string;
         country: CountryCode;
@@ -325,6 +336,44 @@ export function descriptionExcerpt(
     return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
+/** The snapshot's excerpts of the group's versions for each UI language, or undefined when it wrote none. */
+function localizedExcerpts(
+    value: unknown
+): DirectoryOrganization['descriptions'] {
+    const written = localizedDescriptionsOf(value);
+    const out: NonNullable<DirectoryOrganization['descriptions']> = {};
+    for (const locale of DESCRIPTION_LOCALES) {
+        const text = written[locale];
+        if (!text) continue;
+        const excerpt = descriptionExcerpt(text);
+        out[locale] =
+            excerpt === text ? { text } : { text: excerpt, cut: true };
+    }
+    return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * A directory entry as a visitor reading the site in `locale` sees it: the
+ * group's version for that language when it wrote one, its main description
+ * otherwise. The other versions are left out.
+ */
+export function localizedListing(
+    org: DirectoryOrganization,
+    locale: string
+): DirectoryOrganization {
+    const { descriptions, ...rest } = org;
+    const version = descriptions?.[locale as DescriptionLocale];
+    if (!version) return rest;
+    const listing: DirectoryOrganization = {
+        ...rest,
+        description: version.text,
+        descriptionLang: locale as DescriptionLocale,
+    };
+    if (version.cut) listing.descriptionCut = true;
+    else delete listing.descriptionCut;
+    return listing;
+}
+
 /** The serialized size of one snapshot document's entries, in bytes (UTF-8). */
 export const shardBytes = (orgs: Record<string, DirectoryOrganization>) =>
     new TextEncoder().encode(JSON.stringify(orgs)).length;
@@ -361,6 +410,7 @@ export function toDirectoryOrganization(
             ? (data.updatedAt.toMillis() as number)
             : undefined;
     const photo = photoOf(data.photo);
+    const descriptions = localizedExcerpts(data.descriptions);
     return {
         id,
         name: data.name,
@@ -371,6 +421,7 @@ export function toDirectoryOrganization(
         (data.description ?? '').trim()
             ? { descriptionCut: true }
             : {}),
+        ...(descriptions ? { descriptions } : {}),
         location: {
             label: data.location.label,
             country: data.location.country,

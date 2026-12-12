@@ -32,6 +32,8 @@ export interface OrganizationProfileProps {
     /** What the group works on, 1 to 3. */
     focusAreas: FocusArea[];
     description: string;
+    /** The description's language, when the group wrote it for this UI language (decision #85). */
+    descriptionLang?: string;
     /** The city, e.g. "San Jose, California". */
     place: string;
     reach: { scope: ReachScope; radiusMiles?: number };
@@ -80,6 +82,7 @@ export function OrganizationProfile({
     photo,
     focusAreas,
     description,
+    descriptionLang,
     place,
     reach,
     languages,
@@ -204,7 +207,10 @@ export function OrganizationProfile({
                         <Section className="font-heading text-lg font-semibold">
                             {t('page.about')}
                         </Section>
-                        <p className="text-pretty break-words whitespace-pre-line">
+                        <p
+                            lang={description ? descriptionLang : undefined}
+                            className="text-pretty break-words whitespace-pre-line"
+                        >
                             {description || (
                                 <span className="text-muted-foreground">
                                     {t('page.noDescription')}

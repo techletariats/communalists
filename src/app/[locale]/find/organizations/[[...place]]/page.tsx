@@ -17,6 +17,7 @@ import {
     DEFAULT_PLACE,
     directoryHref,
     filterDirectory,
+    localizedListing,
     parseDirectorySearch,
     type DirectorySearch,
 } from '@/lib/organizations/directory';
@@ -169,8 +170,12 @@ async function FindServerContainer({
             ? getDirectoryInternational()
             : [],
     ]);
+    // Each group's own description for this language, when it wrote one.
+    const locale = await getLocale();
     const results = filterDirectory(
-        [...local, ...national, ...international],
+        [...local, ...national, ...international].map((org) =>
+            localizedListing(org, locale)
+        ),
         place,
         search
     );

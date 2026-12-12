@@ -1,3 +1,4 @@
+import { ChevronRightIcon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@/components/atoms/button';
@@ -21,6 +22,8 @@ import {
     type SocialLink,
 } from '@/components/molecules/social-links-field';
 import type { HandleStatus } from '@/hooks/use-handle-availability';
+import { localeNames } from '@/i18n/routing';
+import { DESCRIPTION_LOCALES } from '@/lib/organizations/descriptions';
 import {
     DEFAULT_MEMBER_LIST_VISIBILITY,
     JOIN_POLICIES,
@@ -76,6 +79,8 @@ export interface CreateOrganizationFormProps {
      * when `checked`. The server checks they're a super user.
      */
     unclaimedOption?: { checked: boolean };
+    /** Offer a description for each UI language (decision #85). Default true; the bulk import has no column for them. */
+    localizedDescriptions?: boolean;
 }
 
 const selectClass =
@@ -104,6 +109,7 @@ export function CreateOrganizationForm({
     orgId,
     handleLockedReason,
     unclaimedOption,
+    localizedDescriptions = true,
 }: CreateOrganizationFormProps) {
     const t = useTranslations('Organizations');
     const errorFor = (field: OrganizationField) => {
@@ -111,6 +117,9 @@ export function CreateOrganizationForm({
         return key ? t(`errors.${key}`) : undefined;
     };
     const values = state.values ?? {};
+    const writtenVersions = DESCRIPTION_LOCALES.filter(
+        (l) => values.descriptions?.[l]
+    ).length;
     const section = (title: string) => (
         <h2 className="font-heading text-lg font-semibold">{title}</h2>
     );
@@ -216,6 +225,59 @@ export function CreateOrganizationForm({
                         </FieldDescription>
                     )}
                 </Field>
+
+                {localizedDescriptions && (
+                    // Open when the group has written one, or a save failed on one.
+                    <details
+                        open={writtenVersions > 0 || !!errorFor('descriptions')}
+                        className="group flex flex-col gap-2"
+                    >
+                        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                            <ChevronRightIcon
+                                aria-hidden
+                                className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+                            />
+                            {t('form.descriptions')}
+                            {writtenVersions > 0 && (
+                                <span className="rounded-full bg-muted px-1.5 text-xs text-foreground">
+                                    {writtenVersions}
+                                </span>
+                            )}
+                        </summary>
+                        <fieldset
+                            className="flex flex-col gap-4 pt-3"
+                            aria-describedby="descriptions-hint"
+                        >
+                            <legend className="sr-only">
+                                {t('form.descriptions')}
+                            </legend>
+                            {errorFor('descriptions') ? (
+                                <FieldError id="descriptions-hint">
+                                    {errorFor('descriptions')}
+                                </FieldError>
+                            ) : (
+                                <FieldDescription id="descriptions-hint">
+                                    {t('form.descriptionsHint')}
+                                </FieldDescription>
+                            )}
+                            {DESCRIPTION_LOCALES.map((l) => (
+                                <Field key={l}>
+                                    <FieldLabel htmlFor={`descriptions-${l}`}>
+                                        <span lang={l}>{localeNames[l]}</span>
+                                    </FieldLabel>
+                                    <Textarea
+                                        id={`descriptions-${l}`}
+                                        name={`descriptions.${l}`}
+                                        lang={l}
+                                        defaultValue={values.descriptions?.[l]}
+                                        maxLength={2000}
+                                        rows={4}
+                                    />
+                                </Field>
+                            ))}
+                        </fieldset>
+                    </details>
+                )}
 
                 <Field data-invalid={!!errorFor('foundedYear')}>
                     <FieldLabel htmlFor="foundedYear">
