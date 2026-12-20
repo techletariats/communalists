@@ -69,6 +69,18 @@ The rebuild keeps the prototype's caching ideas ([PR #60](https://github.com/tec
 
 **CDN caching.** `next.config.ts` sends `Cache-Control: public, s-maxage=…, stale-while-revalidate=…` for signed-out requests (no `__session` cookie) on organization pages (5 min), `/find/organizations/**` (10 min) and the dictionary (1 hour), on `/sitemap.xml` (1 day), and from the share-card routes (1 day, stale for a week; their 404s 5 min). Signed-in requests get no shared-cache header. The pages are partially prerendered, so the CDN holds the static shell and the session- and URL-dependent parts still render per request (checked on a preview: a request with a cookie got a cache HIT for the shell); the snapshot, not these headers, is what keeps those renders cheap. The headers mostly serve the sitemap and share cards, which are plain responses. A missed organization handle is cached for minutes only and double-checked fresh only for signed-in visitors.
 
+## The dictionary snapshot (2026-12-20, [decision #87](../decisions/087-dictionary-snapshot-instead-of-reading-every-word.md))
+
+**What happened:** the project hit its $10/month Firebase budget cap. Query Insights on 2026-12-20 showed `COLLECTION /definitions` at **811 executions and 207,616 read ops**, nearly all of the project's reads; every other query was in single digits. `getDefinitions()` read all 256 words on every cache miss, and the cache is per Vercel instance, so letter pages, word pages with related words, `/api/definitions` (the tooltips on every page) and the sitemap each paid 256 reads on every cold instance.
+
+**The fix:** `meta/definitions` holds every word's summary (`toDefinitionSummary` in `src/lib/definitions/snapshot.ts`: word and short definition in each language, `updatedAt`; no details, related words or resources). `getDefinitions()` reads that one document, so a miss costs **1 read instead of 256** (the 207,616 measured would have been about 811). A word's own page still reads its own document.
+
+- **Writes.** Every write in `src/lib/definitions/store.ts` (create, edit, upload, delete, CSV import) calls `syncSnapshot(slugs)` afterwards: one transaction rereads those words and writes just their entries. If you add a write to `definitions` that changes a word, its short definition or `updatedAt`, call it. A failed sync is logged and never fails the save.
+- **Rebuild.** `pnpm definitions:rebuild` (`scripts/rebuild-definitions.ts`, needs the app's Firebase credentials) rebuilds it from the collection. A read that finds no built snapshot does the same by itself (reads every word once, logs `[definitions] snapshot missing…`, stores it), and so does a save; if storing fails, the read still returns every word. So a deploy needs no manual step; run the script after any script or console edit that wrote around the app. `scripts/seed.mjs` deletes the snapshot so the next read rebuilds it.
+- **Size.** 256 words are about 227 KB (measured from the public API, 2026-12-20), so one document holds roughly 1,000. `SNAPSHOT_BYTE_LIMIT` (900 KB) guards it: a rebuild or sync that would pass it logs an error and deletes the snapshot, and reads fall back to the collection (costly, never broken). Split it into shards like the directory's when you see that error.
+
+**Rule:** a page must never read the `definitions` collection to build a list. Read `getDefinitions()`.
+
 ## Query limits that shaped the code
 
 - **No substring search.** Name and email search runs on the client over cached results.

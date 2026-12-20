@@ -57,6 +57,8 @@ const PATHS = [
     'adminLog/entry1',
     // The directory snapshot (decision #84).
     'meta/directory-0',
+    // The dictionary snapshot (decision #87).
+    'meta/definitions',
     'definitions/mutual-aid',
     // Comments on a word (features/20): the comments, one vote per person
     // per comment, open reports and the per-person rate limit.

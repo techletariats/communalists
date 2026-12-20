@@ -30,6 +30,7 @@ File names are `NNN-what-it-is-about.md`: a three-digit number (so `ls` lists th
 
 | #                                                                                       | Decision                                                                                           | Date       |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------- |
+| [087](087-dictionary-snapshot-instead-of-reading-every-word.md)                         | A dictionary snapshot instead of reading every word                                                | 2026-12-20 |
 | [086](086-hide-organization-pages-in-unwritten-languages-from-search.md)                | Hide an organization's page from search in languages it hasn't written for                         | 2026-12-12 |
 | [085](085-organization-description-in-each-language.md)                                 | An organization can write its description in each language                                         | 2026-12-12 |
 | [084](084-directory-snapshot-and-cdn-caching-for-public-pages.md)                       | One directory snapshot, and CDN caching for crawler-heavy public pages                             | 2026-12-08 |

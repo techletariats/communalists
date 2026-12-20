@@ -228,8 +228,17 @@ export interface LocalizedDefinition {
     lang: DefinitionLocale;
 }
 
+/** A word, or its summary in the snapshot (no details: they come out empty). */
+export interface LocalizableDefinition {
+    slug: string;
+    text: Record<
+        DefinitionLocale,
+        { word: string; definition: string; details?: string }
+    >;
+}
+
 export function localize(
-    definition: Definition,
+    definition: LocalizableDefinition,
     locale: string
 ): LocalizedDefinition {
     const wanted = (DEFINITION_LOCALES as readonly string[]).includes(locale)
@@ -243,7 +252,9 @@ export function localize(
         slug: definition.slug,
         word: entry.word || definition.slug,
         definition: entry.definition,
-        details: paragraphs(lang === wanted ? own.details : entry.details),
+        details: paragraphs(
+            (lang === wanted ? own.details : entry.details) ?? ''
+        ),
         lang,
     };
 }
@@ -398,7 +409,7 @@ export interface DefinitionPreview {
 
 /** Every word's preview in one language, keyed by slug (for /api/definitions). */
 export function previewsFor(
-    definitions: readonly Definition[],
+    definitions: readonly LocalizableDefinition[],
     locale: string
 ): Record<string, DefinitionPreview> {
     const previews: Record<string, DefinitionPreview> = {};

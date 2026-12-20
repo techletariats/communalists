@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 
@@ -14,17 +14,32 @@ import {
     type Definition,
     type DefinitionInput,
 } from './index';
+import {
+    SNAPSHOT_BYTE_LIMIT,
+    buildSnapshot,
+    readSnapshot,
+    snapshotBytes,
+    snapshotOversized,
+    toDefinitionSummary,
+    type DefinitionSummary,
+    type SnapshotWords,
+} from './snapshot';
 
 // The dictionary in Firestore (design: documentation/features/19-dictionary.md).
 //
 //   definitions/{slug}   one word: its text in every language, related
 //                        slugs, resources, created and updated info
+//   meta/definitions     the snapshot: every word's summary (./snapshot.ts),
+//                        { words: { [slug]: summary }, builtAt }
 //
 // Admin SDK only; rules deny clients. Only super users write, and every
-// write goes in adminLog.
+// write goes in adminLog. Every write here also updates the snapshot
+// (syncSnapshot), so lists read one document instead of every word
+// (decision #87, documentation/technical/firebase.md).
 
 const db = () => getAdminDb();
 const definitions = () => db().collection('definitions');
+const snapshotRef = () => db().collection('meta').doc('definitions');
 const millis = (value: unknown) =>
     value && typeof (value as { toMillis?: unknown }).toMillis === 'function'
         ? (value as { toMillis: () => number }).toMillis()
@@ -47,16 +62,139 @@ function toDefinition(
 }
 
 /**
- * Every word, cached. The glossary is small (dozens of words), so one read
- * of the collection serves the index, the admin list and related links.
+ * Every word's summary (word and short definition in each language, when it
+ * was saved), cached: the letter pages, related words, /api/definitions, the
+ * sitemap and the admin list. One read of the snapshot on a cache miss, where
+ * it used to be one read per word (207,616 reads in Query Insights,
+ * 2026-12-20). A word's own page reads its document (getDefinition).
  */
-export async function getDefinitions(): Promise<Definition[]> {
+export async function getDefinitions(): Promise<DefinitionSummary[]> {
     'use cache';
     cacheTag(DEFINITIONS_TAG);
     cacheLife('days');
+    return readDefinitionsSnapshot();
+}
+
+/**
+ * Every word's summary, from the snapshot (no cache: getDefinitions wraps
+ * it). When the snapshot is missing or not built, reads the collection once,
+ * logs it, and stores the snapshot so the next read is one document. If
+ * storing fails, or it's too big, the words still come back.
+ */
+export async function readDefinitionsSnapshot(): Promise<DefinitionSummary[]> {
+    logRead('meta');
+    const stored = readSnapshot((await snapshotRef().get()).data());
+    if (stored) return stored;
+    console.warn(
+        '[definitions] snapshot missing; reading every word once to build it'
+    );
+    try {
+        return Object.values((await rebuildDefinitionsSnapshot()).words);
+    } catch (error) {
+        console.error(
+            '[definitions] snapshot rebuild failed; reading every word',
+            (error as Error).message
+        );
+        return (await readEveryWord()).map(toDefinitionSummary);
+    }
+}
+
+async function readEveryWord(): Promise<Definition[]> {
     const snapshot = await definitions().get();
     logRead('definitions', Math.max(snapshot.size, 1));
     return snapshot.docs.flatMap((doc) => toDefinition(doc) ?? []);
+}
+
+export interface RebuildSnapshotResult {
+    /** Every word's summary (also when it was too big to store). */
+    words: SnapshotWords;
+    /** Word documents read to build it. */
+    read: number;
+    /** The snapshot's approximate size in bytes (the limit is 1 MiB). */
+    bytes: number;
+    /** Too big to store: the old snapshot was deleted, so reads use the collection. */
+    oversized: boolean;
+}
+
+/**
+ * Rebuilds the snapshot from `definitions`: one read per word. Safe to
+ * repeat (`pnpm definitions:rebuild`). When it would pass
+ * SNAPSHOT_BYTE_LIMIT, logs an error, deletes the old snapshot (so nothing
+ * stale is shown) and stores nothing: reads then use the collection.
+ */
+export async function rebuildDefinitionsSnapshot(): Promise<RebuildSnapshotResult> {
+    const all = await readEveryWord();
+    const words = buildSnapshot(all);
+    const bytes = snapshotBytes(words);
+    const result = { words, read: all.length, bytes };
+    if (snapshotOversized(words)) {
+        console.error(
+            `[definitions] snapshot too big (${bytes} bytes, limit ${SNAPSHOT_BYTE_LIMIT}); reading the collection instead. Split it into shards (see documentation/technical/firebase.md).`
+        );
+        await snapshotRef().delete();
+        return { ...result, oversized: true };
+    }
+    await snapshotRef().set({ words, builtAt: Date.now() });
+    return { ...result, oversized: false };
+}
+
+/**
+ * Brings these words' entries up to date from their documents: added,
+ * replaced, or removed when gone. One transaction: one read per word plus
+ * the snapshot, one write. When the snapshot isn't built yet, builds it
+ * instead (so the first save after a deploy seeds it). Never fails the
+ * write that called it: a failure is logged, and the next rebuild repairs it.
+ */
+export async function syncSnapshot(slugs: readonly string[]): Promise<void> {
+    if (!slugs.length) return;
+    try {
+        const built = await db().runTransaction(async (tx) => {
+            const refs = slugs.map((slug) => definitions().doc(slug));
+            const [current, ...docs] = await tx.getAll(snapshotRef(), ...refs);
+            logRead('meta');
+            logRead('definitions', docs.length);
+            const data = current.data();
+            if (!readSnapshot(data)) return false;
+            const words = { ...((data!.words ?? {}) as SnapshotWords) };
+            const changes: Record<string, unknown> = {};
+            for (const doc of docs) {
+                const definition = toDefinition(doc);
+                if (definition) {
+                    words[doc.id] = toDefinitionSummary(definition);
+                    changes[doc.id] = words[doc.id];
+                } else {
+                    delete words[doc.id];
+                    changes[doc.id] = FieldValue.delete();
+                }
+            }
+            if (snapshotOversized(words)) {
+                console.error(
+                    `[definitions] snapshot would pass ${SNAPSHOT_BYTE_LIMIT} bytes; reading the collection instead. Split it into shards (see documentation/technical/firebase.md).`
+                );
+                tx.delete(snapshotRef());
+                return true;
+            }
+            // Only these words' fields, so a concurrent change to another
+            // word isn't overwritten.
+            tx.set(
+                snapshotRef(),
+                { words: changes },
+                {
+                    mergeFields: Object.keys(changes).map(
+                        (slug) => new FieldPath('words', slug)
+                    ),
+                }
+            );
+            return true;
+        });
+        if (!built) await rebuildDefinitionsSnapshot();
+    } catch (error) {
+        console.error(
+            '[definitions] could not update the snapshot for',
+            slugs.join(', '),
+            (error as Error).message
+        );
+    }
 }
 
 async function readOne(slug: string): Promise<Definition | null> {
@@ -91,7 +229,7 @@ export async function saveDefinition(
     input: DefinitionInput
 ): Promise<SaveDefinitionResult> {
     const ref = definitions().doc(input.slug);
-    return db().runTransaction(async (tx) => {
+    const result = await db().runTransaction(async (tx) => {
         const [existing, all] = await Promise.all([
             tx.get(ref),
             tx.get(definitions().select()),
@@ -144,6 +282,9 @@ export async function saveDefinition(
         });
         return { ok: true, fields } as const;
     });
+    if (result.ok && (mode === 'create' || result.fields.length))
+        await syncSnapshot([input.slug]);
+    return result;
 }
 
 export type UpdateDefinitionTextResult =
@@ -165,7 +306,7 @@ export async function updateDefinitionText(
     expectedUpdatedAt: number | null
 ): Promise<UpdateDefinitionTextResult> {
     const ref = definitions().doc(slug);
-    return db().runTransaction(async (tx) => {
+    const result = await db().runTransaction(async (tx) => {
         const before = toDefinition(await tx.get(ref));
         logRead('definitions');
         if (!before) return { ok: false, error: 'notFound' } as const;
@@ -194,6 +335,8 @@ export async function updateDefinitionText(
         });
         return { ok: true, fields } as const;
     });
+    if (result.ok && result.fields.length) await syncSnapshot([slug]);
+    return result;
 }
 
 export type DeleteDefinitionResult =
@@ -216,7 +359,7 @@ export async function deleteDefinition(
     slug: string
 ): Promise<DeleteDefinitionResult> {
     const ref = definitions().doc(slug);
-    return db().runTransaction(async (tx) => {
+    const result = await db().runTransaction(async (tx) => {
         const before = toDefinition(await tx.get(ref));
         logRead('definitions');
         if (!before) return { ok: false, error: 'notFound' } as const;
@@ -249,6 +392,9 @@ export async function deleteDefinition(
         });
         return { ok: true, word: before.text.en.word, unlinked } as const;
     });
+    // Other words' related lists aren't in the snapshot; only this one changes.
+    if (result.ok) await syncSnapshot([slug]);
+    return result;
 }
 
 export interface ImportDefinitionsResult {
@@ -291,7 +437,10 @@ export async function importDefinitions(
             createdAt: now,
         });
     }
-    if (fresh.length) await batch.commit();
+    if (fresh.length) {
+        await batch.commit();
+        await syncSnapshot(fresh.map((input) => input.slug));
+    }
     return {
         added: fresh.map((input) => input.slug),
         skipped: inputs
